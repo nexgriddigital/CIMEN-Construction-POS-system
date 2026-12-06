@@ -1,0 +1,210 @@
+{
+  "entities": {
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Company POS workspace configuration and sync metadata for CIMEN Construction & Construction Materials Supply.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "vatRate": { "type": "number" },
+        "currency": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "allowedEmails": { "type": "array" },
+        "nextReceiptSeq": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "vatRate", "currency", "ownerUid", "ownerEmail", "allowedEmails", "createdAt", "updatedAt"]
+    },
+    "AuthorizedEmail": {
+      "title": "AuthorizedEmail",
+      "description": "Google account email authorized to connect devices to the CIMEN workspace for cross-device sync.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "label": { "type": "string", "maxLength": 80 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "ownerUid", "allowedEmails", "createdAt", "updatedAt"]
+    },
+    "StaffUser": {
+      "title": "StaffUser",
+      "description": "POS operator and staff credential record with hashed password and global session revocation epoch.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 60, "pattern": "^[a-zA-Z0-9_.-]+$" },
+        "passwordHash": { "type": "string", "minLength": 32, "maxLength": 128 },
+        "passwordSalt": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "role": { "type": "string", "enum": ["master", "manager", "cashier", "inventory"] },
+        "active": { "type": "boolean" },
+        "isMaster": { "type": "boolean" },
+        "sessionEpoch": { "type": "integer" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "username", "passwordHash", "passwordSalt", "role", "active", "isMaster", "sessionEpoch", "ownerUid", "allowedEmails", "createdAt", "updatedAt"]
+    },
+    "DeviceSession": {
+      "title": "DeviceSession",
+      "description": "Active terminal device session synced across devices so admins can revoke access from all devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "staffName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "deviceLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sessionEpoch": { "type": "integer" },
+        "revoked": { "type": "boolean" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "staffId", "staffName", "deviceLabel", "sessionEpoch", "revoked", "ownerUid", "allowedEmails", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Construction material SKU tracked in inventory with cost and selling prices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sku": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "quantity": { "type": "number" },
+        "reorderLevel": { "type": "number" },
+        "costPrice": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "supplier": { "type": "string", "maxLength": 120 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "sku", "name", "category", "unit", "quantity", "reorderLevel", "costPrice", "sellingPrice", "ownerUid", "allowedEmails", "createdAt", "updatedAt"]
+    },
+    "SaleRecord": {
+      "title": "SaleRecord",
+      "description": "Completed or credit POS sale including 15% VAT and payment settlement history.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receiptNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "saleType": { "type": "string", "enum": ["cash", "credit"] },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "vatAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "costTotal": { "type": "number" },
+        "amountPaid": { "type": "number" },
+        "balanceDue": { "type": "number" },
+        "creditStatus": { "type": "string", "enum": ["paid", "partial", "unpaid"] },
+        "paymentMethod": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "customerSite": { "type": "string", "maxLength": 120 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "payments": { "type": "array" },
+        "recordedByStaffId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "recordedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "saleDate": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "receiptNumber", "saleType", "items", "subtotal", "vatAmount", "totalAmount", "costTotal", "amountPaid", "balanceDue", "creditStatus", "paymentMethod", "payments", "recordedByStaffId", "recordedByName", "saleDate", "ownerUid", "allowedEmails", "createdAt", "updatedAt"]
+    },
+    "PurchaseRecord": {
+      "title": "PurchaseRecord",
+      "description": "Supplier purchase record that adds to inventory when recorded as COGS.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "isCogs": { "type": "boolean" },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "vatAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "recordedByStaffId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "recordedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "purchaseDate": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "invoiceNumber", "supplierName", "isCogs", "items", "subtotal", "vatAmount", "totalAmount", "recordedByStaffId", "recordedByName", "purchaseDate", "ownerUid", "allowedEmails", "createdAt", "updatedAt"]
+    },
+    "ExpenseRecord": {
+      "title": "ExpenseRecord",
+      "description": "Operating expense record covering Rent, Utilities (Water, Power), Accountant Payment, and other overhead.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["Rent Expense", "Utilities - Water", "Utilities - Power", "Accountant Payment", "Other Expense"] },
+        "payee": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "referenceNumber": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 300 },
+        "amount": { "type": "number" },
+        "expenseDate": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "recordedByStaffId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "recordedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "category", "payee", "amount", "expenseDate", "recordedByStaffId", "recordedByName", "ownerUid", "allowedEmails", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Root workspace metadata and authorized sync settings."
+    },
+    "/workspaces/{workspaceId}/authorizedEmails/{emailId}": {
+      "schema": { "$ref": "#/entities/AuthorizedEmail" },
+      "description": "Authorized Google emails permitted to sync devices with the workspace."
+    },
+    "/workspaces/{workspaceId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffUser" },
+      "description": "POS staff accounts including Master User and terminal cashiers."
+    },
+    "/workspaces/{workspaceId}/deviceSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/DeviceSession" },
+      "description": "Active device terminal sessions for real-time revocation."
+    },
+    "/workspaces/{workspaceId}/inventory/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Construction materials inventory items."
+    },
+    "/workspaces/{workspaceId}/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/SaleRecord" },
+      "description": "Cash and credit POS sales transactions."
+    },
+    "/workspaces/{workspaceId}/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/PurchaseRecord" },
+      "description": "COGS and non-COGS supplier purchases."
+    },
+    "/workspaces/{workspaceId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseRecord" },
+      "description": "Rent, Utilities (Water, Power), Accountant Payment, and other operating expenses."
+    }
+  }
+}
