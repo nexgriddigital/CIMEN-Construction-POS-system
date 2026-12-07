@@ -2,8 +2,10 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import {
   browserLocalPersistence,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   setPersistence,
   signInAnonymously,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   User as FirebaseUser,
@@ -27,9 +29,11 @@ import {
 import {
   auth,
   db,
+  githubProvider,
   googleProvider,
   handleFirestoreError,
   OperationType,
+  registerSecondaryFirebaseEmailAccount,
 } from '../firebase';
 import {
   AuthorizedEmailRecord,
@@ -85,8 +89,10 @@ import {
 } from '../utils/cloudSync';
 import {
   formatCloudAuthError,
+  OperatorRegistrationInput,
   resolveOperatorLoginMatch,
   validateOperatorCredentials,
+  validateOperatorRegistration,
 } from '../utils/authHelpers';
 
 const LOCAL_STORAGE_KEY = 'cimen_pos_store_v1';
@@ -170,6 +176,7 @@ interface PosStoreContextValue {
   enableLocalDemoMode: () => void;
   enterLocalPreview: () => void;
   connectCloudSync: () => Promise<void>;
+  connectGitHubSync: () => Promise<void>;
   retryCloudSync: () => void;
   disconnectCloudSync: () => Promise<void>;
 
@@ -186,7 +193,16 @@ interface PosStoreContextValue {
   currentSessionId: string | null;
   sessionNotice: string | null;
   clearSessionNotice: () => void;
-  loginStaff: (username: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  loginStaff: (
+    username: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string; notice?: string }>;
+  registerStaffAccount: (
+    input: OperatorRegistrationInput
+  ) => Promise<{ ok: boolean; error?: string; notice?: string }>;
+  requestPasswordReset: (
+    email: string
+  ) => Promise<{ ok: boolean; error?: string; notice?: string }>;
   logoutStaff: () => Promise<void>;
 
   // Inventory actions
@@ -1024,6 +1040,29 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const connectGitHubSync = useCallback(async () => {
+    if (connectingCloudRef.current) return;
+    connectingCloudRef.current = true;
+    setIsConnectingCloud(true);
+    setCloudError(null);
+    setCloudPopupBlocked(false);
+    const previousUid = auth.currentUser?.uid ?? null;
+    try {
+      await setPersistence(auth, browserLocalPersistence).catch(() => {});
+      const credential = await signInWithPopup(auth, githubProvider);
+      if (credential.user?.uid && credential.user.uid === previousUid) {
+        setSyncRetryNonce((n) => n + 1);
+      }
+    } catch (err) {
+      const formatted = formatCloudAuthError(err);
+      setCloudError(formatted.message);
+      setCloudPopupBlocked(formatted.isPopupBlocked);
+    } finally {
+      connectingCloudRef.current = false;
+      setIsConnectingCloud(false);
+    }
+  }, []);
+
   const retryCloudSync = useCallback(() => {
     setCloudError(null);
     setCloudPopupBlocked(false);
@@ -1077,10 +1116,89 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
   const clearSessionNotice = useCallback(() => setSessionNotice(null), []);
 
   const loginStaff = useCallback(
-    async (username: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+    async (
+      username: string,
+      password: string
+    ): Promise<{ ok: boolean; error?: string; notice?: string }> => {
       const validation = validateOperatorCredentials(username, password);
       if (!validation.ok) {
         return validation;
+      }
+
+      if (validation.cleanUsername.includes('@')) {
+        try {
+          await setPersistence(auth, browserLocalPersistence).catch(() => {});
+          const cred = await signInWithEmailAndPassword(
+            auth,
+            validation.cleanUsername,
+            password
+          );
+          const signedEmail = normalizeCloudEmail(cred.user.email);
+          const emailPrefix = signedEmail.split('@')[0] ?? '';
+          const matchedStaff =
+            staff.find(
+              (s) => s.active && s.username.trim().toLowerCase() === emailPrefix
+            ) ??
+            (signedEmail === BOOTSTRAP_ADMIN_EMAIL
+              ? staff.find((s) => s.active && s.isMaster)
+              : undefined);
+
+          if (!matchedStaff) {
+            return {
+              ok: true,
+              notice: `Cloud email verified (${signedEmail}). Enter your POS operator username to open the register.`,
+            };
+          }
+
+          const sessionId = `${deviceIdRef.current}-${matchedStaff.id}`.slice(
+            0,
+            BLUEPRINT_LIMITS.ID_MAX
+          );
+          const newSession: DeviceSession = {
+            id: sessionId,
+            staffId: matchedStaff.id,
+            staffName: matchedStaff.name,
+            deviceLabel: detectDeviceLabel(),
+            sessionEpoch: matchedStaff.sessionEpoch,
+            revoked: false,
+          };
+
+          const meta = cloudMeta();
+          const ref = doc(db, 'workspaces', WORKSPACE_ID, 'deviceSessions', sessionId);
+          try {
+            const existingSnap = await getDoc(ref);
+            if (existingSnap.exists() && existingSnap.data()?.staffId === matchedStaff.id) {
+              await updateDoc(ref, {
+                revoked: false,
+                sessionEpoch: matchedStaff.sessionEpoch,
+                deviceLabel: newSession.deviceLabel,
+                staffName: newSession.staffName,
+                allowedEmails: meta.allowedEmails,
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              await setDoc(ref, {
+                ...newSession,
+                ...meta,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          } catch {
+            // If workspace authorization check is still settling, AuthGate shows unauthorized-gate automatically
+          }
+
+          setSessionNotice(null);
+          persistOperatorSession({
+            staffId: matchedStaff.id,
+            sessionId,
+            sessionEpoch: matchedStaff.sessionEpoch,
+          });
+          return { ok: true };
+        } catch (err) {
+          const formatted = formatCloudAuthError(err);
+          return { ok: false, error: formatted.message };
+        }
       }
 
       let effectiveStaff = staff;
@@ -1183,12 +1301,116 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
     [staff, syncMode, firebaseUser, cloudMeta, deviceSessions, writeLocalStore, currentSnapshot, persistOperatorSession]
   );
 
+  const registerStaffAccount = useCallback(
+    async (
+      input: OperatorRegistrationInput
+    ): Promise<{ ok: boolean; error?: string; notice?: string }> => {
+      const validation = validateOperatorRegistration(input);
+      if (!validation.ok) {
+        return validation;
+      }
+
+      const { cleanName, cleanUsername, cleanEmail } = validation;
+      if (staff.some((s) => s.username.trim().toLowerCase() === cleanUsername)) {
+        return {
+          ok: false,
+          error: `Username "${cleanUsername}" is already registered.`,
+        };
+      }
+
+      let emailRegisteredNotice = '';
+      if (cleanEmail) {
+        const emailRes = await registerSecondaryFirebaseEmailAccount(
+          cleanEmail,
+          input.password
+        );
+        if (!emailRes.ok) {
+          const formatted = formatCloudAuthError({
+            code: emailRes.error?.split(':')[0]?.trim(),
+            message: emailRes.error,
+          });
+          return { ok: false, error: formatted.message };
+        }
+        emailRegisteredNotice = ` Verification email sent to ${cleanEmail}.`;
+      }
+
+      const { hash, salt } = await hashPassword(input.password);
+      const id = generateSafeId('stf');
+      const newStaff: StaffUser = {
+        id,
+        name: sanitizeText(cleanName, BLUEPRINT_LIMITS.NAME_MAX),
+        username: sanitizeText(cleanUsername, 60),
+        passwordHash: hash,
+        passwordSalt: salt,
+        role: 'cashier',
+        active: true,
+        isMaster: false,
+        sessionEpoch: 1,
+      };
+
+      if (syncMode === 'cloud' && firebaseUser) {
+        const meta = cloudMeta();
+        try {
+          await setDoc(doc(db, 'workspaces', WORKSPACE_ID, 'staff', id), {
+            ...newStaff,
+            ...meta,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          console.error('Staff registration failed in cloud:', err);
+          return {
+            ok: false,
+            error:
+              'Unable to save the new operator account to Firebase Cloud right now. Please try again.',
+          };
+        }
+      } else {
+        const nextStaff = [...staff, newStaff];
+        setStaff(nextStaff);
+        writeLocalStore(currentSnapshot({ staff: nextStaff }));
+      }
+
+      return {
+        ok: true,
+        notice: `Account "${cleanUsername}" created.${emailRegisteredNotice} Sign in below to open the terminal.`,
+      };
+    },
+    [staff, syncMode, firebaseUser, cloudMeta, writeLocalStore, currentSnapshot]
+  );
+
+  const requestPasswordReset = useCallback(
+    async (
+      email: string
+    ): Promise<{ ok: boolean; error?: string; notice?: string }> => {
+      const cleanEmail = email.trim().toLowerCase();
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return { ok: false, error: 'Enter a valid email address.' };
+      }
+      try {
+        await sendPasswordResetEmail(auth, cleanEmail);
+        return {
+          ok: true,
+          notice: `Password reset link sent to ${cleanEmail}. Check your inbox and spam folder.`,
+        };
+      } catch (err) {
+        const formatted = formatCloudAuthError(err);
+        return { ok: false, error: formatted.message };
+      }
+    },
+    []
+  );
+
   const logoutStaff = useCallback(async () => {
-    if (operatorSession) {
+    const sessionIdToRevoke = operatorSession?.sessionId;
+    persistOperatorSession(null);
+    setSessionNotice(null);
+
+    if (sessionIdToRevoke) {
       if (syncMode === 'cloud' && firebaseUser) {
         try {
           await updateDoc(
-            doc(db, 'workspaces', WORKSPACE_ID, 'deviceSessions', operatorSession.sessionId),
+            doc(db, 'workspaces', WORKSPACE_ID, 'deviceSessions', sessionIdToRevoke),
             { revoked: true, updatedAt: serverTimestamp() }
           );
         } catch {
@@ -1196,13 +1418,12 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
         }
       } else {
         const nextSessions = deviceSessions.map((d) =>
-          d.id === operatorSession.sessionId ? { ...d, revoked: true } : d
+          d.id === sessionIdToRevoke ? { ...d, revoked: true } : d
         );
         setDeviceSessions(nextSessions);
         writeLocalStore(currentSnapshot({ deviceSessions: nextSessions }));
       }
     }
-    persistOperatorSession(null);
   }, [operatorSession, syncMode, firebaseUser, deviceSessions, writeLocalStore, currentSnapshot, persistOperatorSession]);
 
   // Inventory CRUD
@@ -2154,6 +2375,7 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
     enableLocalDemoMode,
     enterLocalPreview,
     connectCloudSync,
+    connectGitHubSync,
     retryCloudSync,
     disconnectCloudSync,
     workspace,
@@ -2169,6 +2391,8 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
     sessionNotice,
     clearSessionNotice,
     loginStaff,
+    registerStaffAccount,
+    requestPasswordReset,
     logoutStaff,
     saveInventoryItem,
     bulkImportInventoryItems,

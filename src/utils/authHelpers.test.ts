@@ -72,6 +72,13 @@ test('formatCloudAuthError translates Firebase auth error codes into clear actio
   assert.equal(domain.isPopupBlocked, true);
   assert.match(domain.message, /not authorized/i);
 
+  const disabledProvider = formatCloudAuthError({ code: 'auth/operation-not-allowed' });
+  assert.equal(disabledProvider.isPopupBlocked, false);
+  assert.match(disabledProvider.message, /not enabled yet/i);
+
+  const conflict = formatCloudAuthError({ code: 'auth/account-exists-with-different-credential' });
+  assert.match(conflict.message, /different sign-in provider/i);
+
   const network = formatCloudAuthError({ code: 'auth/network-request-failed' });
   assert.equal(network.isPopupBlocked, false);
   assert.match(network.message, /Network connection failed/i);
@@ -80,16 +87,80 @@ test('formatCloudAuthError translates Firebase auth error codes into clear actio
 test('validateOperatorCredentials trims and validates required inputs', () => {
   assert.deepEqual(validateOperatorCredentials('  ', 'Mekdes@123'), {
     ok: false,
-    error: 'Enter your operator username.',
+    error: 'Enter your operator username or email.',
   });
   assert.deepEqual(validateOperatorCredentials('mekdes', ''), {
     ok: false,
-    error: 'Enter your operator password.',
+    error: 'Enter your password.',
   });
   assert.deepEqual(validateOperatorCredentials('  Mekdes ', 'Mekdes@123'), {
     ok: true,
     cleanUsername: 'mekdes',
   });
+});
+
+test('validateOperatorRegistration validates name, username, optional email, and matching passwords', async () => {
+  const { validateOperatorRegistration } = await import('./authHelpers');
+
+  assert.equal(
+    validateOperatorRegistration({
+      name: 'A',
+      username: 'cashier1',
+      email: '',
+      password: 'Password1',
+      confirmPassword: 'Password1',
+    }).ok,
+    false
+  );
+
+  assert.equal(
+    validateOperatorRegistration({
+      name: 'Dawit',
+      username: 'bad user!',
+      email: '',
+      password: 'Password1',
+      confirmPassword: 'Password1',
+    }).ok,
+    false
+  );
+
+  assert.equal(
+    validateOperatorRegistration({
+      name: 'Dawit',
+      username: 'dawit_pos',
+      email: 'not-an-email',
+      password: 'Password1',
+      confirmPassword: 'Password1',
+    }).ok,
+    false
+  );
+
+  assert.equal(
+    validateOperatorRegistration({
+      name: 'Dawit',
+      username: 'dawit_pos',
+      email: 'dawit@cimen.et',
+      password: 'Password1',
+      confirmPassword: 'Password2',
+    }).ok,
+    false
+  );
+
+  assert.deepEqual(
+    validateOperatorRegistration({
+      name: '  Dawit Tadesse  ',
+      username: '  Dawit_POS ',
+      email: '  Dawit@Cimen.ET ',
+      password: 'Password1',
+      confirmPassword: 'Password1',
+    }),
+    {
+      ok: true,
+      cleanName: 'Dawit Tadesse',
+      cleanUsername: 'dawit_pos',
+      cleanEmail: 'dawit@cimen.et',
+    }
+  );
 });
 
 test('resolveOperatorLoginMatch checks username case-insensitively and blocks deactivated staff', () => {

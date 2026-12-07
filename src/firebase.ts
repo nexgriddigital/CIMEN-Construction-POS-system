@@ -1,9 +1,13 @@
-import { initializeApp } from 'firebase/app';
+import { deleteApp, initializeApp } from 'firebase/app';
 import {
   browserLocalPersistence,
+  createUserWithEmailAndPassword,
   getAuth,
+  GithubAuthProvider,
   GoogleAuthProvider,
+  sendEmailVerification,
   setPersistence,
+  signOut,
 } from 'firebase/auth';
 import {
   doc,
@@ -40,6 +44,31 @@ void setPersistence(auth, browserLocalPersistence).catch(() => {
 });
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export const githubProvider = new GithubAuthProvider();
+githubProvider.addScope('read:user');
+githubProvider.addScope('user:email');
+
+export async function registerSecondaryFirebaseEmailAccount(
+  email: string,
+  password: string
+): Promise<{ ok: boolean; error?: string }> {
+  const secondaryName = `cimen-signup-${Date.now()}`;
+  const secondaryApp = initializeApp(firebaseConfig, secondaryName);
+  const secondaryAuth = getAuth(secondaryApp);
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+    await sendEmailVerification(cred.user).catch(() => {});
+    await signOut(secondaryAuth).catch(() => {});
+    return { ok: true };
+  } catch (err) {
+    const code = (err as { code?: string })?.code ?? '';
+    const msg = err instanceof Error ? err.message : 'Unable to register email credential.';
+    return { ok: false, error: code ? `${code}: ${msg}` : msg };
+  } finally {
+    await deleteApp(secondaryApp).catch(() => {});
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',

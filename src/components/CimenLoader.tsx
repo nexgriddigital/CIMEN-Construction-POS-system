@@ -2,6 +2,7 @@ import React from 'react';
 
 interface CimenLoaderProps {
   variant?: 'fullscreen' | 'panel' | 'inline';
+  theme?: 'light' | 'dark';
   title?: string;
   message?: string;
   className?: string;
@@ -107,7 +108,14 @@ function renderIsoCubePaths(px: number, py: number, ax = 16, ay = 8, h = 16) {
   return { top, left, right };
 }
 
-function IsometricAssemblyMark({ size = 104 }: { size?: number }) {
+function IsometricAssemblyMark({
+  size = 104,
+  theme = 'light',
+}: {
+  size?: number;
+  theme?: 'light' | 'dark';
+}) {
+  const isDark = theme === 'dark';
   return (
     <svg
       width={size}
@@ -123,21 +131,21 @@ function IsometricAssemblyMark({ size = 104 }: { size?: number }) {
         {/* Outer isometric foundation footprint */}
         <path
           d="M 60 66 L 100 86 L 60 106 L 20 86 Z"
-          fill="#F5F6F7"
-          stroke="#D6D8DC"
+          fill={isDark ? 'rgba(16, 185, 129, 0.08)' : '#F5F6F7'}
+          stroke={isDark ? 'rgba(52, 211, 153, 0.35)' : '#D6D8DC'}
           strokeWidth="1"
         />
         {/* Inner blueprint grid lines */}
         <path
           d="M 40 76 L 80 96 M 80 76 L 40 96"
-          stroke="#D6D8DC"
+          stroke={isDark ? 'rgba(52, 211, 153, 0.25)' : '#D6D8DC'}
           strokeWidth="0.9"
           strokeDasharray="2 2"
         />
         {/* Compass registration ticks */}
         <path
           d="M 60 61 L 60 66 M 60 106 L 60 111 M 15 86 L 20 86 M 100 86 L 105 86"
-          stroke="#9CA0A8"
+          stroke={isDark ? '#34D399' : '#9CA0A8'}
           strokeWidth="1"
           strokeLinecap="round"
         />
@@ -214,10 +222,13 @@ export function CimenInlineSpinner({ className = 'w-4 h-4' }: { className?: stri
 
 export function CimenLoader({
   variant = 'fullscreen',
+  theme = 'light',
   title = 'CIMEN Construction POS',
   message = 'Preparing workspace...',
   className = '',
 }: CimenLoaderProps) {
+  const isDark = theme === 'dark';
+
   if (variant === 'inline') {
     return <CimenInlineSpinner className={className || 'w-4 h-4'} />;
   }
@@ -229,18 +240,30 @@ export function CimenLoader({
         aria-live="polite"
         className={`flex flex-col items-center justify-center text-center py-6 px-4 ${className}`}
       >
-        <IsometricAssemblyMark size={92} />
+        <IsometricAssemblyMark size={92} theme={theme} />
         <div className="mt-3 space-y-1">
-          <p className="text-sm font-semibold text-[#373A40] tracking-tight font-display">
+          <p
+            className={`text-sm font-semibold tracking-tight font-display ${
+              isDark ? 'text-white' : 'text-[#373A40]'
+            }`}
+          >
             {title}
           </p>
-          <p className="text-xs text-[#686D76]">{message}</p>
+          <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-[#686D76]'}`}>
+            {message}
+          </p>
         </div>
         <div
-          className="mt-4 w-40 h-[2px] bg-[#E5E7EB] rounded-full overflow-hidden"
+          className={`mt-4 w-40 h-[2px] rounded-full overflow-hidden ${
+            isDark ? 'bg-white/10' : 'bg-[#E5E7EB]'
+          }`}
           aria-hidden="true"
         >
-          <div className="h-full w-1/2 bg-[#373A40] rounded-full cimen-datum-bar" />
+          <div
+            className={`h-full w-1/2 rounded-full cimen-datum-bar ${
+              isDark ? 'bg-emerald-400' : 'bg-[#373A40]'
+            }`}
+          />
         </div>
       </div>
     );
