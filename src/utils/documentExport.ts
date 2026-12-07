@@ -224,21 +224,25 @@ export function downloadSaleReceiptPdf(sale: SaleRecord, currency = 'ETB') {
 
   let infoY = 112;
   doc.text(
-    `Type: ${sale.saleType === 'credit' ? 'Credit Sale' : sale.paymentMethod}   ·   Operator: ${sale.recordedByName}`,
+    `Type: ${sale.saleType === 'credit' ? 'Store Credit Sale' : sale.paymentMethod}   ·   Operator: ${sale.recordedByName}`,
     marginX,
     infoY
   );
   if (sale.customerName) {
     infoY += 15;
     doc.text(
-      `Customer: ${sale.customerName}${sale.customerPhone ? ` (${sale.customerPhone})` : ''}`,
+      `${sale.saleType === 'credit' ? 'Nearby Store' : 'Customer'}: ${sale.customerName}${sale.customerPhone ? ` (${sale.customerPhone})` : ''}`,
       marginX,
       infoY
     );
   }
   if (sale.customerSite) {
     infoY += 15;
-    doc.text(`Delivery Site: ${sale.customerSite}`, marginX, infoY);
+    doc.text(
+      `${sale.saleType === 'credit' ? 'Store Location' : 'Delivery Site'}: ${sale.customerSite}`,
+      marginX,
+      infoY
+    );
   }
 
   autoTable(doc, {

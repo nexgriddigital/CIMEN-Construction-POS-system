@@ -66,6 +66,7 @@ import {
   roundMoney,
   sanitizeText,
   todayIsoDate,
+  validateSaleCheckoutInput,
 } from '../utils/posMath';
 import { hashPassword, verifyPassword } from '../utils/crypto';
 import {
@@ -1380,6 +1381,20 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
   // Record Sale (deducts inventory and assigns sequential receipt number atomically via Firestore transaction)
   const recordSale = useCallback(
     async (input: CreateSaleInput): Promise<{ ok: true; sale: SaleRecord } | { ok: false; error: string }> => {
+      const checkoutValidation = validateSaleCheckoutInput({
+        saleType: input.saleType,
+        lineCount: input.items.length,
+        totalAmount: input.totalAmount,
+        initialDeposit: input.initialDeposit,
+        customerName: input.customerName,
+        customerPhone: input.customerPhone,
+        customerSite: input.customerSite,
+        dueDate: input.dueDate,
+      });
+      if (!checkoutValidation.ok) {
+        return checkoutValidation;
+      }
+
       const id = generateSafeId('sale');
       const year = new Date().getFullYear();
       let seq = Math.max(workspace.nextReceiptSeq ?? 1001, sales.length + 1001);

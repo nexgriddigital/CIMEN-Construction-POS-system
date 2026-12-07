@@ -5,11 +5,11 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
-  RefreshCw,
   Upload,
   X,
 } from 'lucide-react';
 import { usePosStore } from '../context/PosStoreContext';
+import { CimenLoader } from './CimenLoader';
 import {
   buildSampleSpreadsheetText,
   downloadInventoryImportTemplateExcel,
@@ -282,7 +282,7 @@ export function BulkImportInventoryModal({
                   className="px-3 py-2 text-xs font-medium bg-[#373A40] text-white hover:bg-[#2a2d32] disabled:opacity-50 rounded-md transition-colors flex items-center gap-1.5"
                 >
                   {parsingFile ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    <CimenLoader variant="inline" className="w-4 h-4" />
                   ) : (
                     <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                   )}

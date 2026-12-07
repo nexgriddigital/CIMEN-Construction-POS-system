@@ -13,7 +13,13 @@ import {
 import { usePosStore } from '../context/PosStoreContext';
 import { InventoryItem, MATERIAL_CATEGORIES, SaleRecord } from '../types/pos';
 import { downloadSaleReceiptPdf } from '../utils/documentExport';
-import { calculateCartTotals, formatMoney, todayIsoDate } from '../utils/posMath';
+import {
+  calculateCartTotals,
+  extractNearbyStoreProfiles,
+  formatMoney,
+  todayIsoDate,
+  validateSaleCheckoutInput,
+} from '../utils/posMath';
 
 interface CartEntry {
   item: InventoryItem;
@@ -68,6 +74,20 @@ export function PosTerminal() {
   }, [cart, inventory]);
 
   const totals = useMemo(() => calculateCartTotals(cartLines, workspace.vatRate), [cartLines, workspace.vatRate]);
+  const nearbyStoreProfiles = useMemo(() => extractNearbyStoreProfiles(sales), [sales]);
+
+  const handleStoreNameChange = (value: string) => {
+    setCustomerName(value);
+    if (saleType === 'credit') {
+      const matched = nearbyStoreProfiles.find(
+        (store) => store.name.toLowerCase() === value.trim().toLowerCase()
+      );
+      if (matched) {
+        if (matched.phone && !customerPhone.trim()) setCustomerPhone(matched.phone);
+        if (matched.location && !customerSite.trim()) setCustomerSite(matched.location);
+      }
+    }
+  };
 
   const addToCart = (item: InventoryItem) => {
     setCheckoutError(null);
@@ -110,29 +130,19 @@ export function PosTerminal() {
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
     setCheckoutError(null);
-    if (totals.lines.length === 0) {
-      setCheckoutError('Add at least one construction material to complete the sale.');
-      return;
-    }
-
-    if (saleType === 'credit') {
-      if (!customerName.trim()) {
-        setCheckoutError('Customer name is required for a Credit Sale.');
-        return;
-      }
-      if (!customerPhone.trim()) {
-        setCheckoutError('Customer phone number is required for a Credit Sale.');
-        return;
-      }
-      if (!dueDate) {
-        setCheckoutError('Payment due date is required for a Credit Sale.');
-        return;
-      }
-    }
-
     const depositNum = saleType === 'credit' ? Math.max(0, Number(initialDeposit) || 0) : totals.totalAmount;
-    if (saleType === 'credit' && depositNum > totals.totalAmount) {
-      setCheckoutError('Initial deposit cannot exceed Grand Total.');
+    const validation = validateSaleCheckoutInput({
+      saleType,
+      lineCount: totals.lines.length,
+      totalAmount: totals.totalAmount,
+      initialDeposit: depositNum,
+      customerName,
+      customerPhone,
+      customerSite,
+      dueDate,
+    });
+    if (!validation.ok) {
+      setCheckoutError(validation.error);
       return;
     }
 
@@ -399,27 +409,38 @@ export function PosTerminal() {
               <div className="grid grid-cols-2 gap-1 p-1 bg-[#EEEEEE] rounded-md">
                 <button
                   type="button"
-                  onClick={() => setSaleType('cash')}
+                  onClick={() => {
+                    setSaleType('cash');
+                    setCheckoutError(null);
+                  }}
                   className={`py-2 text-xs font-medium rounded transition-colors ${
                     saleType === 'cash'
                       ? 'bg-[#373A40] text-white'
                       : 'text-[#686D76] hover:text-[#373A40]'
                   }`}
                 >
-                  Paid Sale (Cash / Bank)
+                  Direct Sale (Paid)
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSaleType('credit')}
+                  onClick={() => {
+                    setSaleType('credit');
+                    setCheckoutError(null);
+                  }}
                   className={`py-2 text-xs font-medium rounded transition-colors ${
                     saleType === 'credit'
                       ? 'bg-[#373A40] text-white'
                       : 'text-[#686D76] hover:text-[#373A40]'
                   }`}
                 >
-                  Credit Sale
+                  Nearby Store Credit
                 </button>
               </div>
+              <p className="text-[11px] text-[#686D76] mt-1.5">
+                {saleType === 'credit'
+                  ? 'Credit sales are issued strictly to nearby partner stores, not direct customers.'
+                  : 'Direct customers pay in full at checkout via Cash, Bank Transfer, Telebirr, or Cheque.'}
+              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -486,17 +507,28 @@ export function PosTerminal() {
                   htmlFor="pos-customer-name"
                   className="block text-xs font-medium text-[#373A40] mb-1"
                 >
-                  {saleType === 'credit' ? 'Customer / Contractor Name *' : 'Customer Name (Optional)'}
+                  {saleType === 'credit' ? 'Nearby Store Name *' : 'Customer Name (Optional)'}
                 </label>
                 <input
                   id="pos-customer-name"
                   type="text"
+                  list={saleType === 'credit' && nearbyStoreProfiles.length > 0 ? 'nearby-stores-list' : undefined}
                   value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="e.g. Abyssinia Builders PLC"
+                  onChange={(e) => handleStoreNameChange(e.target.value)}
+                  placeholder={
+                    saleType === 'credit'
+                      ? 'e.g. Bole Heights Hardware Store'
+                      : 'e.g. Walk-in Customer'
+                  }
                   className="w-full px-3 py-2 text-xs border border-[#D6D8DC] rounded-md"
-                  required={saleType === 'credit'}
                 />
+                {saleType === 'credit' && nearbyStoreProfiles.length > 0 && (
+                  <datalist id="nearby-stores-list">
+                    {nearbyStoreProfiles.map((store) => (
+                      <option key={store.name} value={store.name} />
+                    ))}
+                  </datalist>
+                )}
               </div>
 
               <div>
@@ -504,7 +536,7 @@ export function PosTerminal() {
                   htmlFor="pos-customer-phone"
                   className="block text-xs font-medium text-[#373A40] mb-1"
                 >
-                  {saleType === 'credit' ? 'Customer Phone *' : 'Customer Phone (Optional)'}
+                  {saleType === 'credit' ? 'Store Contact Phone *' : 'Customer Phone (Optional)'}
                 </label>
                 <input
                   id="pos-customer-phone"
@@ -513,7 +545,6 @@ export function PosTerminal() {
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   placeholder="+251 9..."
                   className="w-full px-3 py-2 text-xs border border-[#D6D8DC] rounded-md"
-                  required={saleType === 'credit'}
                 />
               </div>
             </div>
@@ -525,14 +556,14 @@ export function PosTerminal() {
                     htmlFor="pos-customer-site"
                     className="block text-xs font-medium text-[#373A40] mb-1"
                   >
-                    Project / Delivery Site
+                    Store Location / Area *
                   </label>
                   <input
                     id="pos-customer-site"
                     type="text"
                     value={customerSite}
                     onChange={(e) => setCustomerSite(e.target.value)}
-                    placeholder="e.g. Bole Site #2"
+                    placeholder="e.g. Bole Atlas Area"
                     className="w-full px-3 py-2 text-xs border border-[#D6D8DC] rounded-md bg-white"
                   />
                 </div>
@@ -579,7 +610,7 @@ export function PosTerminal() {
               {submitting
                 ? 'Processing...'
                 : saleType === 'credit'
-                ? 'Record Credit Sale & Deduct Stock'
+                ? 'Record Store Credit Sale & Deduct Stock'
                 : 'Complete Sale & Deduct Stock'}
             </button>
           </form>
@@ -603,7 +634,7 @@ export function PosTerminal() {
                     Sale Recorded · {receiptSale.receiptNumber}
                   </h2>
                   <p className="text-xs text-[#686D76]">
-                    Inventory deducted · {receiptSale.saleType === 'credit' ? 'Credit Sale' : receiptSale.paymentMethod}
+                    Inventory deducted · {receiptSale.saleType === 'credit' ? 'Store Credit Sale' : receiptSale.paymentMethod}
                   </p>
                 </div>
               </div>
@@ -623,7 +654,12 @@ export function PosTerminal() {
                 <span className="font-mono">{receiptSale.saleDate}</span>
               </div>
               {receiptSale.customerName && (
-                <div>Customer: {receiptSale.customerName}</div>
+                <div>
+                  {receiptSale.saleType === 'credit' ? 'Nearby Store' : 'Customer'}: {receiptSale.customerName}
+                </div>
+              )}
+              {receiptSale.saleType === 'credit' && receiptSale.customerSite && (
+                <div className="text-[#686D76]">Store Location: {receiptSale.customerSite}</div>
               )}
               <div className="border-t border-b border-[#EEEEEE] py-2 space-y-1.5">
                 {receiptSale.items.map((line) => (

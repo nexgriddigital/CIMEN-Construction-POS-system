@@ -38,3 +38,99 @@
     display: none !important;
   }
 }
+
+@keyframes cimen-block-assemble {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale(0.92);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, 1px, 0) scale(1);
+  }
+  24%,
+  64% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  84% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale(0.92);
+  }
+}
+
+@keyframes cimen-inline-assemble {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: translate3d(0, -2.5px, 0);
+  }
+  30%,
+  65% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cimen-datum-sweep {
+  0%,
+  100% {
+    opacity: 0.75;
+    transform: translate3d(-15%, 0, 0) scaleX(0.65);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(115%, 0, 0) scaleX(0.8);
+  }
+}
+
+@keyframes cimen-grid-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.cimen-block {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cimen-block-assemble 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.cimen-inline-block {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cimen-inline-assemble 1.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.cimen-datum-bar {
+  animation: cimen-datum-sweep 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.cimen-grid-pad {
+  animation: cimen-grid-breathe 2.6s ease-in-out infinite;
+  will-change: opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cimen-block,
+  .cimen-inline-block,
+  .cimen-datum-bar,
+  .cimen-grid-pad {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+

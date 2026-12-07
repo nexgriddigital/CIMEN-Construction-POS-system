@@ -378,7 +378,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                   Open Credit Receivables ({metrics.openCreditSales.length})
                 </h2>
                 <p className="text-xs text-[#686D76]">
-                  Unpaid and partial contractor credit balances.
+                  Unpaid and partial nearby store credit balances.
                 </p>
               </div>
               <button
@@ -403,7 +403,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                   >
                     <div className="min-w-0">
                       <div className="text-sm font-medium text-[#373A40] truncate">
-                        {sale.customerName || 'Credit Customer'}
+                        {sale.customerName || 'Nearby Store'}
                       </div>
                       <div className="text-xs text-[#686D76] tabular-nums">
                         {sale.receiptNumber} · Due {sale.dueDate || 'On request'}

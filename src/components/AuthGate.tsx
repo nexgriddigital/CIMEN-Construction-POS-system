@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { usePosStore } from '../context/PosStoreContext';
 import { resolveAuthGateStep } from '../utils/authHelpers';
+import { CimenLoader } from './CimenLoader';
 
 export function AuthGate() {
   const {
@@ -148,22 +149,37 @@ export function AuthGate() {
                   onClick={retryCloudSync}
                   className="w-full py-2.5 px-4 bg-[#373A40] hover:bg-[#2a2d32] disabled:opacity-60 text-white text-sm font-medium rounded-md transition-colors flex items-center justify-center gap-2"
                 >
-                  <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  {isLoadingData ? (
+                    <CimenLoader variant="inline" className="w-4 h-4" />
+                  ) : (
+                    <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  )}
                   <span>{isLoadingData ? 'Checking Access...' : 'Retry Cloud Sync'}</span>
                 </button>
                 <button
                   type="button"
                   disabled={isConnectingCloud}
                   onClick={() => void disconnectCloudSync()}
-                  className="w-full py-2 px-4 border border-[#D6D8DC] hover:bg-[#EEEEEE] disabled:opacity-60 text-[#373A40] text-xs font-medium rounded-md transition-colors"
+                  className="w-full py-2 px-4 border border-[#D6D8DC] hover:bg-[#EEEEEE] disabled:opacity-60 text-[#373A40] text-xs font-medium rounded-md transition-colors flex items-center justify-center gap-1.5"
                 >
-                  {isConnectingCloud ? 'Switching...' : 'Use Automatic Device Sync'}
+                  {isConnectingCloud && <CimenLoader variant="inline" className="w-3.5 h-3.5" />}
+                  <span>
+                    {isConnectingCloud ? 'Switching...' : 'Use Automatic Device Sync'}
+                  </span>
                 </button>
               </div>
             </div>
           )}
 
-          {step === 'operator-login' && (
+          {step === 'operator-login' && isLoadingData && (
+            <CimenLoader
+              variant="panel"
+              title="Preparing POS Terminal"
+              message="Synchronizing inventory catalog, pricing, and operator access..."
+            />
+          )}
+
+          {step === 'operator-login' && !isLoadingData && (
             <div className="max-w-sm w-full mx-auto space-y-5">
               {syncMode === 'local' && !isConnectingCloud && cloudError && (
                 <div className="bg-[#F7F8F9] border border-[#D6D8DC] rounded-md p-3 space-y-2">
@@ -287,7 +303,11 @@ export function AuthGate() {
                   disabled={submitting || isLoadingData}
                   className="w-full py-2.5 px-4 bg-[#373A40] hover:bg-[#2a2d32] disabled:opacity-50 text-white text-sm font-medium rounded-md transition-colors flex items-center justify-center gap-2"
                 >
-                  <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  {submitting || isLoadingData ? (
+                    <CimenLoader variant="inline" className="w-4 h-4" />
+                  ) : (
+                    <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  )}
                   <span>
                     {submitting
                       ? 'Verifying...'

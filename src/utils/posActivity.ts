@@ -90,14 +90,16 @@ export function buildActivityFeed(input: ActivityFeedInput): ActivityEvent[] {
       sale.items.length === 1
         ? `${sale.items[0].quantity} ${sale.items[0].unit} ${sale.items[0].name}`
         : `${sale.items.length} line items`;
-    const customerLabel = sale.customerName ? ` · ${sale.customerName}` : ' · Walk-in Customer';
+    const counterpartyFallback =
+      sale.saleType === 'credit' ? ' · Nearby Store' : ' · Direct Customer';
+    const customerLabel = sale.customerName ? ` · ${sale.customerName}` : counterpartyFallback;
     events.push({
       id: `act-sale-${sale.id}`,
       category: 'sale',
-      categoryLabel: sale.saleType === 'credit' ? 'Credit Sale' : 'Cash Sale',
+      categoryLabel: sale.saleType === 'credit' ? 'Store Credit Sale' : 'Direct Sale',
       title:
         sale.saleType === 'credit'
-          ? `Credit Sale ${sale.receiptNumber}`
+          ? `Store Credit ${sale.receiptNumber}`
           : `POS Sale ${sale.receiptNumber}`,
       description: `${itemSummary}${customerLabel} (${sale.paymentMethod})`,
       reference: sale.receiptNumber,
@@ -123,9 +125,9 @@ export function buildActivityFeed(input: ActivityFeedInput): ActivityEvent[] {
       events.push({
         id: `act-pay-${sale.id}-${pay.id}`,
         category: 'credit_payment',
-        categoryLabel: 'Credit Collection',
-        title: `Credit Payment · ${sale.receiptNumber}`,
-        description: `${sale.customerName || 'Credit Customer'} · ${pay.method}${pay.note ? ` · ${pay.note}` : ''}`,
+        categoryLabel: 'Store Credit Collection',
+        title: `Store Credit Payment · ${sale.receiptNumber}`,
+        description: `${sale.customerName || 'Nearby Store'} · ${pay.method}${pay.note ? ` · ${pay.note}` : ''}`,
         reference: sale.receiptNumber,
         actor: pay.recordedBy || sale.recordedByName || 'POS Operator',
         date: pay.date,

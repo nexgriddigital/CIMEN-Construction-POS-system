@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { AppSection } from '../types/pos';
 import { usePosStore } from '../context/PosStoreContext';
+import { CimenLoader } from './CimenLoader';
 
 interface SidebarLayoutProps {
   activeSection: AppSection;
@@ -132,7 +133,11 @@ export function SidebarLayout({
               onClick={retryCloudSync}
               className="w-full py-2 px-3 text-xs font-medium bg-white hover:bg-[#EEEEEE] disabled:opacity-60 text-[#373A40] rounded-md transition-colors flex items-center justify-center gap-1.5"
             >
-              <Cloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              {isConnectingCloud ? (
+                <CimenLoader variant="inline" className="w-3.5 h-3.5" />
+              ) : (
+                <Cloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
               <span>
                 {isConnectingCloud ? 'Connecting...' : 'Reconnect Sync'}
               </span>
@@ -199,7 +204,11 @@ export function SidebarLayout({
                   onClick={retryCloudSync}
                   className="w-full py-2 px-3 text-xs font-medium bg-white text-[#373A40] rounded-md flex items-center justify-center gap-1.5"
                 >
-                  <Cloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  {isConnectingCloud ? (
+                    <CimenLoader variant="inline" className="w-3.5 h-3.5" />
+                  ) : (
+                    <Cloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  )}
                   <span>
                     {isConnectingCloud ? 'Connecting...' : 'Reconnect Sync'}
                   </span>
@@ -253,7 +262,11 @@ export function SidebarLayout({
                 onClick={retryCloudSync}
                 className="px-3 py-2 text-xs font-medium bg-[#373A40] hover:bg-[#2a2d32] disabled:opacity-60 text-white rounded-md transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
               >
-                <Cloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                {isConnectingCloud ? (
+                  <CimenLoader variant="inline" className="w-3.5 h-3.5" />
+                ) : (
+                  <Cloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                )}
                 <span>{isConnectingCloud ? 'Syncing...' : 'Reconnect'}</span>
               </button>
             )}

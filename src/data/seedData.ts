@@ -253,9 +253,9 @@ export const SEED_SALES: SaleRecord[] = [
     balanceDue: 32210,
     creditStatus: 'partial',
     paymentMethod: 'Credit',
-    customerName: 'Bole Heights Site Engineering',
+    customerName: 'Bole Heights Hardware Store',
     customerPhone: '+251 912 88 19 30',
-    customerSite: 'Bole Atlas Site #4',
+    customerSite: 'Bole Atlas Area (Nearby Store)',
     dueDate: '2026-12-20',
     payments: [
       {

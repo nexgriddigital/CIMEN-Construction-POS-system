@@ -68,12 +68,12 @@ export function ReportsView() {
       downloadExcelWorkbook({
         filename: `cimen-sales-report-${filter.mode}.xlsx`,
         sheetName: 'Sales Report',
-        headers: ['Receipt', 'Date', 'Type', 'Customer', 'Subtotal Excl VAT', 'VAT 15%', 'Total Incl VAT', 'Paid', 'Balance'],
+        headers: ['Receipt', 'Date', 'Type', 'Customer / Store', 'Subtotal Excl VAT', 'VAT 15%', 'Total Incl VAT', 'Paid', 'Balance'],
         rows: filteredSales.map((s) => [
           s.receiptNumber,
           s.saleDate,
-          s.saleType,
-          s.customerName || 'Walk-in',
+          s.saleType === 'credit' ? 'Store Credit' : s.paymentMethod,
+          s.customerName || (s.saleType === 'credit' ? 'Nearby Store' : 'Direct Customer'),
           s.subtotal,
           s.vatAmount,
           s.totalAmount,
@@ -129,12 +129,12 @@ export function ReportsView() {
           { label: '15% VAT', value: formatMoney(salesSummary.vatCollected) },
           { label: 'Credit Due', value: formatMoney(salesSummary.creditOutstanding) },
         ],
-        headers: ['Date', 'Receipt', 'Type', 'Customer', 'Net (Excl. VAT)', 'VAT 15%', 'Gross Total', 'Balance Due'],
+        headers: ['Date', 'Receipt', 'Type', 'Customer / Store', 'Net (Excl. VAT)', 'VAT 15%', 'Gross Total', 'Balance Due'],
         rows: filteredSales.map((s) => [
           s.saleDate,
           s.receiptNumber,
-          s.saleType === 'credit' ? 'Credit' : s.paymentMethod,
-          s.customerName || 'Walk-in',
+          s.saleType === 'credit' ? 'Store Credit' : s.paymentMethod,
+          s.customerName || (s.saleType === 'credit' ? 'Nearby Store' : 'Direct Customer'),
           formatMoney(s.subtotal),
           formatMoney(s.vatAmount),
           formatMoney(s.totalAmount),
@@ -452,10 +452,10 @@ export function ReportsView() {
                         </td>
                         <td className="py-3 px-4">
                           <div className="text-sm text-[#373A40]">
-                            {s.customerName || 'Walk-in Customer'}
+                            {s.customerName || (s.saleType === 'credit' ? 'Nearby Store' : 'Direct Customer')}
                           </div>
                           <div className="text-xs text-[#686D76]">
-                            {s.saleType === 'credit' ? 'Credit Sale' : s.paymentMethod} · By {s.recordedByName}
+                            {s.saleType === 'credit' ? 'Store Credit' : s.paymentMethod} · By {s.recordedByName}
                           </div>
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums text-[#686D76] whitespace-nowrap">

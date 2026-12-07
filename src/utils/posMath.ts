@@ -207,6 +207,77 @@ export function computeCreditPaymentUpdate(
   };
 }
 
+export interface SaleCheckoutValidationInput {
+  saleType: 'cash' | 'credit';
+  lineCount: number;
+  totalAmount: number;
+  initialDeposit?: number;
+  customerName?: string;
+  customerPhone?: string;
+  customerSite?: string;
+  dueDate?: string;
+}
+
+export function validateSaleCheckoutInput(
+  input: SaleCheckoutValidationInput
+): { ok: true } | { ok: false; error: string } {
+  if (input.lineCount <= 0) {
+    return { ok: false, error: 'Add at least one construction material to complete the sale.' };
+  }
+
+  if (input.saleType === 'credit') {
+    if (!input.customerName?.trim()) {
+      return {
+        ok: false,
+        error: 'Nearby store name is required. Credit sales are only issued to nearby stores, not direct customers.',
+      };
+    }
+    if (!input.customerPhone?.trim()) {
+      return { ok: false, error: 'Store contact phone is required for a Store Credit Sale.' };
+    }
+    if (!input.customerSite?.trim()) {
+      return { ok: false, error: 'Store location / area is required for a Store Credit Sale.' };
+    }
+    if (!input.dueDate?.trim()) {
+      return { ok: false, error: 'Credit due date is required for a Store Credit Sale.' };
+    }
+    const deposit = input.initialDeposit ?? 0;
+    if (Number.isNaN(deposit) || deposit < 0) {
+      return { ok: false, error: 'Initial deposit cannot be negative.' };
+    }
+    if (deposit > input.totalAmount) {
+      return { ok: false, error: 'Initial deposit cannot exceed Grand Total.' };
+    }
+  }
+
+  return { ok: true };
+}
+
+export interface NearbyStoreProfile {
+  name: string;
+  phone: string;
+  location: string;
+}
+
+export function extractNearbyStoreProfiles(sales: SaleRecord[]): NearbyStoreProfile[] {
+  const byName = new Map<string, NearbyStoreProfile>();
+  for (const sale of sales) {
+    if (sale.saleType !== 'credit') continue;
+    const cleanName = sale.customerName?.trim();
+    if (!cleanName) continue;
+    const key = cleanName.toLowerCase();
+    const existing = byName.get(key);
+    const phone = sale.customerPhone?.trim() || existing?.phone || '';
+    const location = sale.customerSite?.trim() || existing?.location || '';
+    byName.set(key, {
+      name: existing?.name || cleanName,
+      phone,
+      location,
+    });
+  }
+  return Array.from(byName.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export function isDateInPeriod(dateStr: string, filter: ReportFilter): boolean {
   const normalized = dateStr.slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) return false;

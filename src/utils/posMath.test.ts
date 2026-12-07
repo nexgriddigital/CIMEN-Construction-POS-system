@@ -8,8 +8,10 @@ import {
   buildSalesReportSummary,
   calculateCartTotals,
   computeCreditPaymentUpdate,
+  extractNearbyStoreProfiles,
   filterRecordsByPeriod,
   summarizeExpensesByCategory,
+  validateSaleCheckoutInput,
 } from './posMath';
 import { hashPassword, verifyPassword } from './crypto';
 import {
@@ -302,4 +304,141 @@ test('hashPassword and verifyPassword validate Master User credentials safely', 
   const { hash, salt } = await hashPassword('Mekdes@123');
   assert.equal(await verifyPassword('Mekdes@123', salt, hash), true);
   assert.equal(await verifyPassword('WrongPass', salt, hash), false);
+});
+
+test('validateSaleCheckoutInput restricts credit sales to nearby stores with required store details', () => {
+  // Paid direct sale succeeds without optional customer details
+  assert.deepEqual(
+    validateSaleCheckoutInput({
+      saleType: 'cash',
+      lineCount: 1,
+      totalAmount: 1150,
+    }),
+    { ok: true }
+  );
+
+  // Credit sale requires store name, phone, location, and due date
+  assert.equal(
+    validateSaleCheckoutInput({
+      saleType: 'credit',
+      lineCount: 1,
+      totalAmount: 1150,
+      customerName: '   ',
+      customerPhone: '+251 911 00 11 22',
+      customerSite: 'Bole Atlas',
+      dueDate: '2026-12-20',
+    }).ok,
+    false
+  );
+
+  assert.equal(
+    validateSaleCheckoutInput({
+      saleType: 'credit',
+      lineCount: 1,
+      totalAmount: 1150,
+      customerName: 'Bole Hardware Store',
+      customerPhone: '+251 911 00 11 22',
+      customerSite: '',
+      dueDate: '2026-12-20',
+    }).ok,
+    false
+  );
+
+  assert.equal(
+    validateSaleCheckoutInput({
+      saleType: 'credit',
+      lineCount: 1,
+      totalAmount: 1150,
+      initialDeposit: 1200,
+      customerName: 'Bole Hardware Store',
+      customerPhone: '+251 911 00 11 22',
+      customerSite: 'Bole Atlas',
+      dueDate: '2026-12-20',
+    }).ok,
+    false
+  );
+
+  assert.deepEqual(
+    validateSaleCheckoutInput({
+      saleType: 'credit',
+      lineCount: 1,
+      totalAmount: 1150,
+      initialDeposit: 500,
+      customerName: 'Bole Hardware Store',
+      customerPhone: '+251 911 00 11 22',
+      customerSite: 'Bole Atlas',
+      dueDate: '2026-12-20',
+    }),
+    { ok: true }
+  );
+});
+
+test('extractNearbyStoreProfiles deduplicates nearby stores from credit sales only', () => {
+  const sampleSales: SaleRecord[] = [
+    {
+      id: 's-cash',
+      receiptNumber: 'CMN-2026-1',
+      saleType: 'cash',
+      items: [],
+      subtotal: 100,
+      vatAmount: 15,
+      totalAmount: 115,
+      costTotal: 80,
+      amountPaid: 115,
+      balanceDue: 0,
+      creditStatus: 'paid',
+      paymentMethod: 'Cash',
+      customerName: 'Direct Retail Walk-in',
+      payments: [],
+      recordedByStaffId: 'u1',
+      recordedByName: 'Mekdes',
+      saleDate: '2026-12-01',
+    },
+    {
+      id: 's-credit-1',
+      receiptNumber: 'CMN-2026-2',
+      saleType: 'credit',
+      items: [],
+      subtotal: 1000,
+      vatAmount: 150,
+      totalAmount: 1150,
+      costTotal: 800,
+      amountPaid: 0,
+      balanceDue: 1150,
+      creditStatus: 'unpaid',
+      paymentMethod: 'Credit',
+      customerName: 'Bole Hardware Store',
+      customerPhone: '+251 911 22 33 44',
+      customerSite: 'Bole Atlas',
+      payments: [],
+      recordedByStaffId: 'u1',
+      recordedByName: 'Mekdes',
+      saleDate: '2026-12-02',
+    },
+    {
+      id: 's-credit-2',
+      receiptNumber: 'CMN-2026-3',
+      saleType: 'credit',
+      items: [],
+      subtotal: 500,
+      vatAmount: 75,
+      totalAmount: 575,
+      costTotal: 400,
+      amountPaid: 0,
+      balanceDue: 575,
+      creditStatus: 'unpaid',
+      paymentMethod: 'Credit',
+      customerName: 'bole hardware store',
+      customerPhone: '+251 911 22 33 44',
+      customerSite: 'Bole Atlas',
+      payments: [],
+      recordedByStaffId: 'u1',
+      recordedByName: 'Mekdes',
+      saleDate: '2026-12-03',
+    },
+  ];
+  const stores = extractNearbyStoreProfiles(sampleSales);
+  assert.equal(stores.length, 1);
+  assert.equal(stores[0].name, 'Bole Hardware Store');
+  assert.equal(stores[0].location, 'Bole Atlas');
 });

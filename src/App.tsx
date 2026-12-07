@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ActivitiesView } from './components/ActivitiesView';
 import { AuthGate } from './components/AuthGate';
+import { CimenLoader } from './components/CimenLoader';
 import { CreditSalesView } from './components/CreditSalesView';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -20,11 +21,14 @@ function PosAppShell() {
 
   if (!authChecked || (isLoadingData && !activeStaff && hasStoredOperatorSession)) {
     return (
-      <div className="min-h-screen bg-[#EEEEEE] flex items-center justify-center p-6">
-        <div className="bg-white border border-[#D6D8DC] rounded-lg px-6 py-5 text-sm text-[#373A40]">
-          Loading CIMEN Construction POS workspace...
-        </div>
-      </div>
+      <CimenLoader
+        variant="fullscreen"
+        message={
+          !authChecked
+            ? 'Initializing POS workspace...'
+            : 'Restoring operator session and inventory ledger...'
+        }
+      />
     );
   }
 
