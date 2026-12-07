@@ -7,17 +7,26 @@ import {
   buildInventoryValuation,
   buildPurchaseReportSummary,
   buildSalesReportSummary,
+  buildVatReportSummary,
   filterRecordsByPeriod,
   formatMoney,
   todayIsoDate,
 } from '../utils/posMath';
 
-type ReportTab = 'sales' | 'purchases' | 'valuation';
+type ReportTab = 'sales' | 'purchases' | 'vat' | 'valuation';
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
+
+function formatMonthKeyLabel(monthKey: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (!match) return monthKey;
+  const monthIndex = Number(match[2]) - 1;
+  const monthName = MONTHS[monthIndex] ?? match[2];
+  return `${monthName} ${match[1]}`;
+}
 
 export function ReportsView() {
   const { sales, purchases, inventory, workspace } = usePosStore();
@@ -54,6 +63,10 @@ export function ReportsView() {
   const valuationSummary = useMemo(
     () => buildInventoryValuation(inventory, workspace.vatRate),
     [inventory, workspace.vatRate]
+  );
+  const vatSummary = useMemo(
+    () => buildVatReportSummary(sales, purchases, filter),
+    [sales, purchases, filter]
   );
 
   const periodDescription = useMemo(() => {
@@ -95,6 +108,57 @@ export function ReportsView() {
           p.vatAmount,
           p.totalAmount,
         ]),
+      });
+    } else if (activeTab === 'vat') {
+      downloadExcelWorkbook({
+        filename: `cimen-vat-report-${filter.mode}.xlsx`,
+        sheetName: 'MOR VAT Declaration',
+        headers: [
+          'Month',
+          'Prior Carry Forward',
+          'VAT Payable (Sales)',
+          'VAT Receivable (Purchases)',
+          'Total Deductible VAT',
+          'Actual VAT Payable to MOR',
+          'Carry Forward VAT Balance',
+        ],
+        rows: vatSummary.months.map((m) => [
+          formatMonthKeyLabel(m.monthKey),
+          m.openingCarryForward,
+          m.vatPayable,
+          m.vatReceivable,
+          m.totalDeductibleVat,
+          m.actualVatPayableToMor,
+          m.closingCarryForward,
+        ]),
+        extraSheets: [
+          {
+            sheetName: 'VAT Payable (Sales)',
+            headers: ['Date', 'Receipt No.', 'Type', 'Customer / Store', 'Taxable Subtotal', 'VAT Payable (15%)', 'Gross Total'],
+            rows: filteredSales.map((s) => [
+              s.saleDate,
+              s.receiptNumber,
+              s.saleType === 'credit' ? 'Store Credit' : s.paymentMethod,
+              s.customerName || (s.saleType === 'credit' ? 'Nearby Store' : 'Direct Customer'),
+              s.subtotal,
+              s.vatAmount,
+              s.totalAmount,
+            ]),
+          },
+          {
+            sheetName: 'VAT Receivable (Purchases)',
+            headers: ['Date', 'Invoice No.', 'Supplier', 'Classification', 'Taxable Subtotal', 'VAT Receivable', 'Gross Total'],
+            rows: filteredPurchases.map((p) => [
+              p.purchaseDate,
+              p.invoiceNumber,
+              p.supplierName,
+              p.isCogs ? 'COGS Stocked' : 'Non-COGS',
+              p.subtotal,
+              p.vatAmount,
+              p.totalAmount,
+            ]),
+          },
+        ],
       });
     } else {
       downloadExcelWorkbook({
@@ -164,6 +228,38 @@ export function ReportsView() {
         ]),
         rightAlignedColumns: [4, 5, 6],
       });
+    } else if (activeTab === 'vat') {
+      downloadTablePdf({
+        filename: `cimen-vat-report-${filter.mode}.pdf`,
+        title: 'MOR VAT Declaration Report',
+        subtitle: `Period: ${periodDescription}`,
+        summaryItems: [
+          { label: 'VAT Payable (Sales)', value: formatMoney(vatSummary.vatPayable) },
+          { label: 'VAT Receivable (Purchases)', value: formatMoney(vatSummary.vatReceivable) },
+          { label: 'Prior Carry Forward', value: formatMoney(vatSummary.openingCarryForward) },
+          { label: 'Actual VAT Payable to MOR', value: formatMoney(vatSummary.actualVatPayableToMor) },
+          { label: 'Carry Forward VAT Balance', value: formatMoney(vatSummary.carryForwardBalance) },
+        ],
+        headers: [
+          'Month',
+          'Prior Carry Forward',
+          'VAT Payable (Sales)',
+          'VAT Receivable (Purchases)',
+          'Total Deductible',
+          'Actual Payable to MOR',
+          'Carry Forward Balance',
+        ],
+        rows: vatSummary.months.map((m) => [
+          formatMonthKeyLabel(m.monthKey),
+          formatMoney(m.openingCarryForward),
+          formatMoney(m.vatPayable),
+          formatMoney(m.vatReceivable),
+          formatMoney(m.totalDeductibleVat),
+          formatMoney(m.actualVatPayableToMor),
+          formatMoney(m.closingCarryForward),
+        ]),
+        rightAlignedColumns: [1, 2, 3, 4, 5, 6],
+      });
     } else {
       downloadTablePdf({
         filename: 'cimen-inventory-valuation.pdf',
@@ -198,7 +294,7 @@ export function ReportsView() {
             Financial Reports &amp; Inventory Valuation
           </h1>
           <p className="text-sm text-[#686D76]">
-            Generate Sales, Purchase, and Inventory Valuation reports across Monthly, Date Range, Yearly, and YTD periods.
+            Generate Sales, Purchase, VAT (MOR), and Inventory Valuation reports across Monthly, Date Range, Yearly, and YTD periods.
           </p>
         </div>
 
@@ -238,6 +334,7 @@ export function ReportsView() {
               [
                 { id: 'sales', label: 'Sales Report' },
                 { id: 'purchases', label: 'Purchase Report' },
+                { id: 'vat', label: 'VAT Report' },
                 { id: 'valuation', label: 'Inventory Valuation' },
               ] as const
             ).map((tab) => (
@@ -571,6 +668,286 @@ export function ReportsView() {
                   )}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* VAT REPORT (MOR DECLARATION) */}
+      {activeTab === 'vat' && (
+        <div className="space-y-6">
+          <div className="text-xs font-medium text-[#686D76]">
+            MOR VAT Declaration Report Period: {periodDescription}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white border border-[#D6D8DC] rounded-lg p-4">
+              <div className="text-xs text-[#686D76]">VAT Payable (Sales)</div>
+              <div className="text-xl font-semibold font-mono text-[#373A40] mt-1 tabular-nums">
+                {formatMoney(vatSummary.vatPayable)}
+              </div>
+              <div className="text-xs text-[#686D76] mt-1 tabular-nums">
+                {vatSummary.salesCount} sales · Payable to MOR
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#D6D8DC] rounded-lg p-4">
+              <div className="text-xs text-[#686D76]">VAT Receivable (Purchases)</div>
+              <div className="text-xl font-semibold font-mono text-[#373A40] mt-1 tabular-nums">
+                {formatMoney(vatSummary.vatReceivable)}
+              </div>
+              <div className="text-xs text-[#686D76] mt-1 tabular-nums">
+                {vatSummary.purchaseCount} purchases · Prior Carry Forward: {formatMoney(vatSummary.openingCarryForward)}
+              </div>
+            </div>
+
+            <div className="bg-[#373A40] text-white rounded-lg p-4">
+              <div className="text-xs text-[#D6D8DC]">Actual VAT Payable to MOR</div>
+              <div className="text-xl font-semibold font-mono mt-1 tabular-nums">
+                {formatMoney(vatSummary.actualVatPayableToMor)}
+              </div>
+              <div className="text-xs text-[#D6D8DC] mt-1">
+                {vatSummary.actualVatPayableToMor > 0
+                  ? 'Net amount due to MOR in VAT declaration'
+                  : 'Offset by VAT Receivable & Carry Forward'}
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#D6D8DC] rounded-lg p-4">
+              <div className="text-xs text-[#686D76]">Carry Forward VAT Balance</div>
+              <div className="text-xl font-semibold font-mono text-[#373A40] mt-1 tabular-nums">
+                {formatMoney(vatSummary.carryForwardBalance)}
+              </div>
+              <div className="text-xs text-[#686D76] mt-1">
+                {vatSummary.carryForwardBalance > 0
+                  ? 'Included in next month VAT calculation'
+                  : 'No excess VAT receivable to carry forward'}
+              </div>
+            </div>
+          </div>
+
+          {/* MOR Formula Summary Card */}
+          <div className="bg-white border border-[#D6D8DC] rounded-lg p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#EEEEEE] pb-3">
+              <div>
+                <h2 className="text-base font-semibold text-[#373A40]">
+                  MOR VAT Declaration Calculation
+                </h2>
+                <p className="text-xs text-[#686D76]">
+                  VAT Payable (Sales) − (VAT Receivable (Purchases) + Prior Carry Forward) = Actual VAT Payable to MOR
+                </p>
+              </div>
+              <span className="text-xs font-mono text-[#686D76] whitespace-nowrap">
+                {vatSummary.carryForwardBalance > 0 && vatSummary.actualVatPayableToMor === 0
+                  ? 'Status: Carry Forward Balance'
+                  : vatSummary.actualVatPayableToMor > 0
+                  ? 'Status: Payable to MOR'
+                  : 'Status: Balanced'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm tabular-nums">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-3 py-1.5 border-b border-[#EEEEEE]">
+                  <span className="text-[#686D76]">VAT Payable (Recorded on Sales)</span>
+                  <span className="font-mono font-medium text-[#373A40] whitespace-nowrap shrink-0">
+                    {formatMoney(vatSummary.vatPayable)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-1.5 border-b border-[#EEEEEE]">
+                  <span className="text-[#686D76]">(-) VAT Receivable (Recorded on Purchases)</span>
+                  <span className="font-mono text-[#373A40] whitespace-nowrap shrink-0">
+                    {formatMoney(vatSummary.vatReceivable)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-1.5 border-b border-[#EEEEEE]">
+                  <span className="text-[#686D76]">(-) Opening Carry Forward VAT Balance</span>
+                  <span className="font-mono text-[#373A40] whitespace-nowrap shrink-0">
+                    {formatMoney(vatSummary.openingCarryForward)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-2 bg-[#F8F9FA] border border-[#EEEEEE] rounded-md p-3.5 flex flex-col justify-center">
+                <div className="flex items-center justify-between gap-3 text-xs text-[#686D76]">
+                  <span>Total Deductible Input VAT (Receivable + Carry Forward)</span>
+                  <span className="font-mono font-medium text-[#373A40] whitespace-nowrap shrink-0">
+                    {formatMoney(vatSummary.totalDeductibleVat)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#D6D8DC]">
+                  <span className="font-semibold text-[#373A40]">Actual VAT Payable to MOR</span>
+                  <span className="font-mono font-semibold text-base text-[#373A40] whitespace-nowrap shrink-0">
+                    {formatMoney(vatSummary.actualVatPayableToMor)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-medium text-[#686D76]">
+                    Carry Forward VAT Balance (Next Month)
+                  </span>
+                  <span className="font-mono font-semibold text-[#373A40] whitespace-nowrap shrink-0">
+                    {formatMoney(vatSummary.carryForwardBalance)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Monthly MOR Declaration Schedule */}
+          <div className="bg-white border border-[#D6D8DC] rounded-lg overflow-hidden">
+            <div className="px-4 py-3 bg-[#F8F9FA] border-b border-[#D6D8DC]">
+              <h2 className="text-sm font-semibold text-[#373A40]">
+                Monthly MOR VAT Declaration Schedule
+              </h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-[#F8F9FA] border-b border-[#D6D8DC] text-xs font-medium text-[#686D76]">
+                    <th className="py-3 px-4">Month</th>
+                    <th className="py-3 px-4 text-right">Prior Carry Forward</th>
+                    <th className="py-3 px-4 text-right">VAT Payable (Sales)</th>
+                    <th className="py-3 px-4 text-right">VAT Receivable (Purchases)</th>
+                    <th className="py-3 px-4 text-right">Total Deductible</th>
+                    <th className="py-3 px-4 text-right">Actual Payable to MOR</th>
+                    <th className="py-3 px-4 text-right">Carry Forward Balance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EEEEEE]">
+                  {vatSummary.months.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-sm text-[#686D76]">
+                        No monthly VAT declarations in {periodDescription}.
+                      </td>
+                    </tr>
+                  ) : (
+                    vatSummary.months.map((row) => (
+                      <tr key={row.monthKey} className="hover:bg-[#FAFAFA]">
+                        <td className="py-3 px-4 font-medium text-[#373A40] whitespace-nowrap">
+                          {formatMonthKeyLabel(row.monthKey)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#686D76] whitespace-nowrap">
+                          {formatMoney(row.openingCarryForward)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#373A40] whitespace-nowrap">
+                          {formatMoney(row.vatPayable)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#373A40] whitespace-nowrap">
+                          {formatMoney(row.vatReceivable)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#686D76] whitespace-nowrap">
+                          {formatMoney(row.totalDeductibleVat)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-[#373A40] whitespace-nowrap">
+                          {formatMoney(row.actualVatPayableToMor)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-medium text-[#373A40] whitespace-nowrap">
+                          {formatMoney(row.closingCarryForward)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Underlying Sales (Payable) & Purchase (Receivable) VAT Breakdown */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-white border border-[#D6D8DC] rounded-lg overflow-hidden">
+              <div className="px-4 py-3 bg-[#F8F9FA] border-b border-[#D6D8DC] flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-[#373A40]">
+                  VAT Payable Invoices — Sales ({filteredSales.length})
+                </h3>
+                <span className="text-xs font-mono text-[#373A40] tabular-nums">
+                  {formatMoney(vatSummary.vatPayable)}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#EEEEEE] text-[#686D76]">
+                      <th className="py-2.5 px-4">Date / Receipt</th>
+                      <th className="py-2.5 px-4 text-right">Taxable Subtotal</th>
+                      <th className="py-2.5 px-4 text-right">VAT Payable</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EEEEEE]">
+                    {filteredSales.length === 0 ? (
+                      <tr>
+                        <td colSpan={3} className="py-8 text-center text-[#686D76]">
+                          No sales recorded in {periodDescription}.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredSales.map((s) => (
+                        <tr key={s.id} className="hover:bg-[#FAFAFA]">
+                          <td className="py-2.5 px-4">
+                            <div className="font-mono font-medium text-[#373A40]">{s.receiptNumber}</div>
+                            <div className="text-[#686D76]">
+                              {s.saleDate} · {s.customerName || (s.saleType === 'credit' ? 'Nearby Store' : 'Direct Customer')}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#686D76] whitespace-nowrap">
+                            {formatMoney(s.subtotal)}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono tabular-nums font-medium text-[#373A40] whitespace-nowrap">
+                            {formatMoney(s.vatAmount)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#D6D8DC] rounded-lg overflow-hidden">
+              <div className="px-4 py-3 bg-[#F8F9FA] border-b border-[#D6D8DC] flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-[#373A40]">
+                  VAT Receivable Invoices — Purchases ({filteredPurchases.length})
+                </h3>
+                <span className="text-xs font-mono text-[#373A40] tabular-nums">
+                  {formatMoney(vatSummary.vatReceivable)}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#EEEEEE] text-[#686D76]">
+                      <th className="py-2.5 px-4">Date / Invoice</th>
+                      <th className="py-2.5 px-4 text-right">Taxable Subtotal</th>
+                      <th className="py-2.5 px-4 text-right">VAT Receivable</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EEEEEE]">
+                    {filteredPurchases.length === 0 ? (
+                      <tr>
+                        <td colSpan={3} className="py-8 text-center text-[#686D76]">
+                          No purchases recorded in {periodDescription}.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredPurchases.map((p) => (
+                        <tr key={p.id} className="hover:bg-[#FAFAFA]">
+                          <td className="py-2.5 px-4">
+                            <div className="font-mono font-medium text-[#373A40]">{p.invoiceNumber}</div>
+                            <div className="text-[#686D76]">
+                              {p.purchaseDate} · {p.supplierName}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#686D76] whitespace-nowrap">
+                            {formatMoney(p.subtotal)}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono tabular-nums font-medium text-[#373A40] whitespace-nowrap">
+                            {formatMoney(p.vatAmount)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>

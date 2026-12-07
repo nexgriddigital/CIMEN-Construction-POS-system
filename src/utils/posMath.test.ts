@@ -6,6 +6,7 @@ import {
   buildInventoryValuation,
   buildPurchaseReportSummary,
   buildSalesReportSummary,
+  buildVatReportSummary,
   calculateCartTotals,
   computeCreditPaymentUpdate,
   extractNearbyStoreProfiles,
@@ -442,3 +443,123 @@ test('extractNearbyStoreProfiles deduplicates nearby stores from credit sales on
   assert.equal(stores[0].name, 'Bole Hardware Store');
   assert.equal(stores[0].location, 'Bole Atlas');
 });
+
+test('buildVatReportSummary computes MOR VAT payable, receivable, and Carry Forward VAT Balance across months', () => {
+  const makeSale = (id: string, saleDate: string, vatAmount: number): SaleRecord => ({
+    id,
+    receiptNumber: `CMN-${id}`,
+    saleType: 'cash',
+    items: [],
+    subtotal: Math.round((vatAmount / 0.15) * 100) / 100,
+    vatAmount,
+    totalAmount: Math.round(((vatAmount / 0.15) + vatAmount) * 100) / 100,
+    costTotal: 0,
+    amountPaid: Math.round(((vatAmount / 0.15) + vatAmount) * 100) / 100,
+    balanceDue: 0,
+    creditStatus: 'paid',
+    paymentMethod: 'Cash',
+    payments: [],
+    recordedByStaffId: 'u1',
+    recordedByName: 'Mekdes',
+    saleDate,
+  });
+
+  const makePurchase = (id: string, purchaseDate: string, vatAmount: number): PurchaseRecord => ({
+    id,
+    invoiceNumber: `PO-${id}`,
+    supplierName: 'Derba Cement',
+    isCogs: true,
+    items: [],
+    subtotal: Math.round((vatAmount / 0.15) * 100) / 100,
+    vatAmount,
+    totalAmount: Math.round(((vatAmount / 0.15) + vatAmount) * 100) / 100,
+    recordedByStaffId: 'u1',
+    recordedByName: 'Mekdes',
+    purchaseDate,
+  });
+
+  const vatSales: SaleRecord[] = [
+    makeSale('s-oct', '2026-10-12', 10000), // Oct payable = 10,000
+    // Nov empty gap month to verify carry forward stays intact
+    makeSale('s-dec', '2026-12-05', 18000), // Dec payable = 18,000
+    makeSale('s-jan', '2027-01-10', 22000), // Jan payable = 22,000
+  ];
+
+  const vatPurchases: PurchaseRecord[] = [
+    makePurchase('p-oct', '2026-10-03', 16000), // Oct receivable = 16,000 -> Carry forward = 6,000
+    makePurchase('p-dec', '2026-12-02', 8000),  // Dec receivable = 8,000 + 6,000 CF = 14,000 -> Actual Payable = 4,000, CF = 0
+    makePurchase('p-jan', '2027-01-04', 25000), // Jan receivable = 25,000 -> Carry forward = 3,000
+  ];
+
+  // October 2026: Receivable > Payable => Actual VAT Payable = 0, Carry Forward = 6,000
+  const octSummary = buildVatReportSummary(vatSales, vatPurchases, {
+    mode: 'monthly',
+    year: 2026,
+    month: 10,
+    startDate: '',
+    endDate: '',
+    asOfDate: '',
+  });
+  assert.equal(octSummary.openingCarryForward, 0);
+  assert.equal(octSummary.vatPayable, 10000);
+  assert.equal(octSummary.vatReceivable, 16000);
+  assert.equal(octSummary.actualVatPayableToMor, 0);
+  assert.equal(octSummary.carryForwardBalance, 6000);
+
+  // November 2026 (gap month): preserves 6,000 Carry Forward
+  const novSummary = buildVatReportSummary(vatSales, vatPurchases, {
+    mode: 'monthly',
+    year: 2026,
+    month: 11,
+    startDate: '',
+    endDate: '',
+    asOfDate: '',
+  });
+  assert.equal(novSummary.openingCarryForward, 6000);
+  assert.equal(novSummary.actualVatPayableToMor, 0);
+  assert.equal(novSummary.carryForwardBalance, 6000);
+
+  // December 2026: deducts 6,000 prior CF + 8,000 Dec Receivable = 14,000 from 18,000 Payable => 4,000 Actual Payable
+  const decSummary = buildVatReportSummary(vatSales, vatPurchases, {
+    mode: 'monthly',
+    year: 2026,
+    month: 12,
+    startDate: '',
+    endDate: '',
+    asOfDate: '',
+  });
+  assert.equal(decSummary.openingCarryForward, 6000);
+  assert.equal(decSummary.vatPayable, 18000);
+  assert.equal(decSummary.vatReceivable, 8000);
+  assert.equal(decSummary.totalDeductibleVat, 14000);
+  assert.equal(decSummary.actualVatPayableToMor, 4000);
+  assert.equal(decSummary.carryForwardBalance, 0);
+
+  // January 2027: starts with 0 CF, excess 25,000 - 22,000 => 3,000 Carry Forward
+  const janSummary = buildVatReportSummary(vatSales, vatPurchases, {
+    mode: 'monthly',
+    year: 2027,
+    month: 1,
+    startDate: '',
+    endDate: '',
+    asOfDate: '',
+  });
+  assert.equal(janSummary.openingCarryForward, 0);
+  assert.equal(janSummary.actualVatPayableToMor, 0);
+  assert.equal(janSummary.carryForwardBalance, 3000);
+
+  // Full Year 2026 check: conservation identity holds across months
+  const year2026Summary = buildVatReportSummary(vatSales, vatPurchases, {
+    mode: 'yearly',
+    year: 2026,
+    month: 12,
+    startDate: '',
+    endDate: '',
+    asOfDate: '',
+  });
+  assert.equal(year2026Summary.vatPayable, 28000);
+  assert.equal(year2026Summary.vatReceivable, 24000);
+  assert.equal(year2026Summary.actualVatPayableToMor, 4000);
+  assert.equal(year2026Summary.carryForwardBalance, 0);
+});
+

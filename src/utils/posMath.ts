@@ -502,3 +502,294 @@ export function summarizeExpensesByCategory(
   }
   return totals;
 }
+
+export interface MonthlyVatDeclaration {
+  monthKey: string; // YYYY-MM
+  salesCount: number;
+  purchaseCount: number;
+  taxableSalesSubtotal: number;
+  vatPayable: number;
+  taxablePurchasesSubtotal: number;
+  vatReceivable: number;
+  openingCarryForward: number;
+  totalDeductibleVat: number;
+  actualVatPayableToMor: number;
+  closingCarryForward: number;
+}
+
+export interface VatReportSummary {
+  months: MonthlyVatDeclaration[];
+  openingCarryForward: number;
+  vatPayable: number;
+  vatReceivable: number;
+  totalDeductibleVat: number;
+  actualVatPayableToMor: number;
+  carryForwardBalance: number;
+  taxableSalesSubtotal: number;
+  taxablePurchasesSubtotal: number;
+  salesCount: number;
+  purchaseCount: number;
+}
+
+function parseMonthKey(monthKey: string): { year: number; month: number } | null {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return null;
+  return { year, month };
+}
+
+function formatMonthKey(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+function incrementMonthKey(monthKey: string): string {
+  const parsed = parseMonthKey(monthKey);
+  if (!parsed) return monthKey;
+  if (parsed.month === 12) {
+    return formatMonthKey(parsed.year + 1, 1);
+  }
+  return formatMonthKey(parsed.year, parsed.month + 1);
+}
+
+function enumerateMonthKeys(startMonth: string, endMonth: string): string[] {
+  if (!startMonth || !endMonth || startMonth > endMonth) return [];
+  const list: string[] = [];
+  let cursor = startMonth;
+  let guard = 0;
+  while (cursor <= endMonth && guard < 240) {
+    list.push(cursor);
+    cursor = incrementMonthKey(cursor);
+    guard += 1;
+  }
+  return list;
+}
+
+function resolvePeriodMonthRange(
+  filter: ReportFilter,
+  allMonthKeys: string[]
+): { startMonth: string; endMonth: string } {
+  if (filter.mode === 'monthly') {
+    const mk = formatMonthKey(filter.year, filter.month);
+    return { startMonth: mk, endMonth: mk };
+  }
+  if (filter.mode === 'yearly') {
+    return {
+      startMonth: formatMonthKey(filter.year, 1),
+      endMonth: formatMonthKey(filter.year, 12),
+    };
+  }
+  if (filter.mode === 'ytd') {
+    const endMk =
+      filter.asOfDate && /^\d{4}-\d{2}/.test(filter.asOfDate)
+        ? filter.asOfDate.slice(0, 7)
+        : formatMonthKey(filter.year, 12);
+    return {
+      startMonth: formatMonthKey(filter.year, 1),
+      endMonth: endMk,
+    };
+  }
+  // range
+  const startMk =
+    filter.startDate && /^\d{4}-\d{2}/.test(filter.startDate)
+      ? filter.startDate.slice(0, 7)
+      : allMonthKeys[0] || formatMonthKey(filter.year, filter.month);
+  const endMk =
+    filter.endDate && /^\d{4}-\d{2}/.test(filter.endDate)
+      ? filter.endDate.slice(0, 7)
+      : allMonthKeys[allMonthKeys.length - 1] || startMk;
+  return {
+    startMonth: startMk,
+    endMonth: endMk >= startMk ? endMk : startMk,
+  };
+}
+
+export function buildVatReportSummary(
+  sales: SaleRecord[],
+  purchases: PurchaseRecord[],
+  filter: ReportFilter
+): VatReportSummary {
+  // Aggregate ALL historical transactions by YYYY-MM so pre-period carry forward is exact
+  const allMonthBuckets = new Map<
+    string,
+    {
+      salesCount: number;
+      purchaseCount: number;
+      taxableSalesSubtotal: number;
+      vatPayable: number;
+      taxablePurchasesSubtotal: number;
+      vatReceivable: number;
+    }
+  >();
+
+  const ensureBucket = (
+    target: typeof allMonthBuckets,
+    monthKey: string
+  ) => {
+    let bucket = target.get(monthKey);
+    if (!bucket) {
+      bucket = {
+        salesCount: 0,
+        purchaseCount: 0,
+        taxableSalesSubtotal: 0,
+        vatPayable: 0,
+        taxablePurchasesSubtotal: 0,
+        vatReceivable: 0,
+      };
+      target.set(monthKey, bucket);
+    }
+    return bucket;
+  };
+
+  for (const sale of sales) {
+    const mk = sale.saleDate.slice(0, 7);
+    if (!parseMonthKey(mk)) continue;
+    const b = ensureBucket(allMonthBuckets, mk);
+    b.salesCount += 1;
+    b.taxableSalesSubtotal = roundMoney(b.taxableSalesSubtotal + sale.subtotal);
+    b.vatPayable = roundMoney(b.vatPayable + sale.vatAmount);
+  }
+
+  for (const purchase of purchases) {
+    const mk = purchase.purchaseDate.slice(0, 7);
+    if (!parseMonthKey(mk)) continue;
+    const b = ensureBucket(allMonthBuckets, mk);
+    b.purchaseCount += 1;
+    b.taxablePurchasesSubtotal = roundMoney(b.taxablePurchasesSubtotal + purchase.subtotal);
+    b.vatReceivable = roundMoney(b.vatReceivable + purchase.vatAmount);
+  }
+
+  const sortedHistoryKeys = Array.from(allMonthBuckets.keys()).sort();
+  const { startMonth, endMonth } = resolvePeriodMonthRange(filter, sortedHistoryKeys);
+
+  // Compute carry forward entering startMonth from all strictly earlier months
+  let openingCarryForwardForPeriod = 0;
+  if (sortedHistoryKeys.length > 0 && sortedHistoryKeys[0] < startMonth) {
+    let cursor = sortedHistoryKeys[0];
+    let guard = 0;
+    while (cursor < startMonth && guard < 240) {
+      const bucket = allMonthBuckets.get(cursor);
+      const payable = bucket?.vatPayable ?? 0;
+      const receivable = bucket?.vatReceivable ?? 0;
+      const totalDeductible = roundMoney(receivable + openingCarryForwardForPeriod);
+      openingCarryForwardForPeriod = roundMoney(Math.max(0, totalDeductible - payable));
+      cursor = incrementMonthKey(cursor);
+      guard += 1;
+    }
+  }
+
+  // Group period-filtered transactions (respects exact start/end dates in range & ytd modes)
+  const periodSales = filterRecordsByPeriod(sales, (s) => s.saleDate, filter);
+  const periodPurchases = filterRecordsByPeriod(purchases, (p) => p.purchaseDate, filter);
+  const periodBuckets = new Map<
+    string,
+    {
+      salesCount: number;
+      purchaseCount: number;
+      taxableSalesSubtotal: number;
+      vatPayable: number;
+      taxablePurchasesSubtotal: number;
+      vatReceivable: number;
+    }
+  >();
+
+  for (const sale of periodSales) {
+    const mk = sale.saleDate.slice(0, 7);
+    if (!parseMonthKey(mk)) continue;
+    const b = ensureBucket(periodBuckets, mk);
+    b.salesCount += 1;
+    b.taxableSalesSubtotal = roundMoney(b.taxableSalesSubtotal + sale.subtotal);
+    b.vatPayable = roundMoney(b.vatPayable + sale.vatAmount);
+  }
+
+  for (const purchase of periodPurchases) {
+    const mk = purchase.purchaseDate.slice(0, 7);
+    if (!parseMonthKey(mk)) continue;
+    const b = ensureBucket(periodBuckets, mk);
+    b.purchaseCount += 1;
+    b.taxablePurchasesSubtotal = roundMoney(b.taxablePurchasesSubtotal + purchase.subtotal);
+    b.vatReceivable = roundMoney(b.vatReceivable + purchase.vatAmount);
+  }
+
+  const periodMonthKeys = enumerateMonthKeys(startMonth, endMonth);
+  let rollingCarryForward = openingCarryForwardForPeriod;
+  const declarations: MonthlyVatDeclaration[] = [];
+
+  for (const mk of periodMonthKeys) {
+    const b = periodBuckets.get(mk);
+    const vatPayable = b?.vatPayable ?? 0;
+    const vatReceivable = b?.vatReceivable ?? 0;
+    const opening = rollingCarryForward;
+    const totalDeductibleVat = roundMoney(vatReceivable + opening);
+    const actualVatPayableToMor = roundMoney(Math.max(0, vatPayable - totalDeductibleVat));
+    const closingCarryForward = roundMoney(Math.max(0, totalDeductibleVat - vatPayable));
+
+    declarations.push({
+      monthKey: mk,
+      salesCount: b?.salesCount ?? 0,
+      purchaseCount: b?.purchaseCount ?? 0,
+      taxableSalesSubtotal: b?.taxableSalesSubtotal ?? 0,
+      vatPayable,
+      taxablePurchasesSubtotal: b?.taxablePurchasesSubtotal ?? 0,
+      vatReceivable,
+      openingCarryForward: opening,
+      totalDeductibleVat,
+      actualVatPayableToMor,
+      closingCarryForward,
+    });
+
+    rollingCarryForward = closingCarryForward;
+  }
+
+  // Filter out completely empty months when viewing multi-month periods unless they have opening carry-forward change or activity,
+  // while keeping monthly mode (1 month) always visible and keeping consecutive active months readable.
+  const activeDeclarations =
+    filter.mode === 'monthly'
+      ? declarations
+      : declarations.filter(
+          (row, idx) =>
+            row.salesCount > 0 ||
+            row.purchaseCount > 0 ||
+            (idx === 0 && row.openingCarryForward > 0) ||
+            declarations.length <= 12
+        );
+
+  let totalVatPayable = 0;
+  let totalVatReceivable = 0;
+  let totalActualPayableToMor = 0;
+  let totalTaxableSales = 0;
+  let totalTaxablePurchases = 0;
+  let totalSalesCount = 0;
+  let totalPurchaseCount = 0;
+
+  for (const d of declarations) {
+    totalVatPayable = roundMoney(totalVatPayable + d.vatPayable);
+    totalVatReceivable = roundMoney(totalVatReceivable + d.vatReceivable);
+    totalActualPayableToMor = roundMoney(totalActualPayableToMor + d.actualVatPayableToMor);
+    totalTaxableSales = roundMoney(totalTaxableSales + d.taxableSalesSubtotal);
+    totalTaxablePurchases = roundMoney(totalTaxablePurchases + d.taxablePurchasesSubtotal);
+    totalSalesCount += d.salesCount;
+    totalPurchaseCount += d.purchaseCount;
+  }
+
+  const finalCarryForward =
+    declarations.length > 0
+      ? declarations[declarations.length - 1].closingCarryForward
+      : openingCarryForwardForPeriod;
+
+  return {
+    months: activeDeclarations,
+    openingCarryForward: openingCarryForwardForPeriod,
+    vatPayable: totalVatPayable,
+    vatReceivable: totalVatReceivable,
+    totalDeductibleVat: roundMoney(totalVatReceivable + openingCarryForwardForPeriod),
+    actualVatPayableToMor: totalActualPayableToMor,
+    carryForwardBalance: finalCarryForward,
+    taxableSalesSubtotal: totalTaxableSales,
+    taxablePurchasesSubtotal: totalTaxablePurchases,
+    salesCount: totalSalesCount,
+    purchaseCount: totalPurchaseCount,
+  };
+}
+
