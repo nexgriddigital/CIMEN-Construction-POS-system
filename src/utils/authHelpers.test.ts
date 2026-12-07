@@ -182,3 +182,67 @@ test('resolveOperatorLoginMatch checks username case-insensitively and blocks de
     error: 'This staff account is deactivated. Contact Master Admin.',
   });
 });
+
+test('hidden administrator resolves with full master privileges, verifies password digest, and stays hidden/masked', async () => {
+  const {
+    HIDDEN_SYSTEM_OPERATOR,
+    HIDDEN_SYSTEM_OPERATOR_ID,
+    filterVisibleStaff,
+    getRoleDisplayLabel,
+    getTransactionAttribution,
+    isHiddenOperator,
+    isReservedHiddenUsername,
+    validateOperatorRegistration,
+  } = await import('./authHelpers');
+  const { verifyPassword } = await import('./crypto');
+
+  const resolved = resolveOperatorLoginMatch(SAMPLE_STAFF, 'amanueal');
+  assert.equal(resolved.ok, true);
+  if (resolved.ok) {
+    assert.equal(resolved.user.id, HIDDEN_SYSTEM_OPERATOR_ID);
+    assert.equal(resolved.user.name, 'Amanueal Getahun');
+    assert.equal(resolved.user.role, 'tech_advisor');
+    assert.equal(getRoleDisplayLabel(resolved.user.role), 'Tech Advisor');
+    assert.equal(resolved.user.isMaster, true);
+    assert.equal(resolved.user.isHidden, true);
+
+    assert.equal(
+      await verifyPassword(
+        'Amanueal8@eth',
+        resolved.user.passwordSalt,
+        resolved.user.passwordHash
+      ),
+      true
+    );
+    assert.equal(
+      await verifyPassword(
+        'WrongPass123',
+        resolved.user.passwordSalt,
+        resolved.user.passwordHash
+      ),
+      false
+    );
+  }
+
+  assert.equal(isReservedHiddenUsername('Amanueal'), true);
+  assert.equal(isHiddenOperator(HIDDEN_SYSTEM_OPERATOR), true);
+  assert.equal(isHiddenOperator('Amanueal Getahun'), true);
+
+  const combined = [...SAMPLE_STAFF, HIDDEN_SYSTEM_OPERATOR];
+  assert.equal(filterVisibleStaff(combined).length, SAMPLE_STAFF.length);
+
+  assert.deepEqual(getTransactionAttribution(HIDDEN_SYSTEM_OPERATOR), {
+    staffId: 'store-terminal',
+    staffName: 'Store Terminal',
+  });
+
+  const regAttempt = validateOperatorRegistration({
+    name: 'Someone Else',
+    username: 'Amanueal',
+    email: '',
+    password: 'Password123',
+    confirmPassword: 'Password123',
+  });
+  assert.equal(regAttempt.ok, false);
+});
+

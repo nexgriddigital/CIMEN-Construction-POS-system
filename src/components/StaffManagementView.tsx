@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { usePosStore } from '../context/PosStoreContext';
 import { StaffRole, StaffUser } from '../types/pos';
+import { getRoleDisplayLabel } from '../utils/authHelpers';
 
 export function StaffManagementView() {
   const {
@@ -288,8 +289,8 @@ export function StaffManagementView() {
                   <td className="py-3 px-4 font-mono text-xs text-[#373A40] whitespace-nowrap">
                     {u.username}
                   </td>
-                  <td className="py-3 px-4 text-xs text-[#686D76] capitalize whitespace-nowrap">
-                    {u.role === 'master' ? 'Administrator' : u.role}
+                  <td className="py-3 px-4 text-xs text-[#686D76] whitespace-nowrap">
+                    {getRoleDisplayLabel(u.role)}
                   </td>
                   <td className="py-3 px-4 text-xs font-medium whitespace-nowrap">
                     {u.active ? (

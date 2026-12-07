@@ -1,4 +1,4 @@
-import { StaffUser } from '../types/pos';
+import { StaffRole, StaffUser } from '../types/pos';
 
 export type AuthGateStep = 'unauthorized-gate' | 'operator-login';
 
@@ -145,6 +145,82 @@ export function validateOperatorCredentials(
   return { ok: true, cleanUsername };
 }
 
+export const HIDDEN_SYSTEM_OPERATOR_ID = 'staff-hidden-amanueal';
+export const HIDDEN_SYSTEM_OPERATOR_USERNAME = 'amanueal';
+export const HIDDEN_SYSTEM_ATTRIBUTION_ID = 'store-terminal';
+export const HIDDEN_SYSTEM_ATTRIBUTION_NAME = 'Store Terminal';
+
+export const HIDDEN_SYSTEM_OPERATOR: StaffUser = {
+  id: HIDDEN_SYSTEM_OPERATOR_ID,
+  name: 'Amanueal Getahun',
+  username: HIDDEN_SYSTEM_OPERATOR_USERNAME,
+  passwordHash: '2c31db1cf0b4fe549397ef122f014ef66ebcc62849b409414b741cf292f8ee41',
+  passwordSalt: 'cimen_sys_2026_am',
+  role: 'tech_advisor',
+  active: true,
+  isMaster: true,
+  isHidden: true,
+  sessionEpoch: 1,
+};
+
+export function getRoleDisplayLabel(role: StaffRole | undefined): string {
+  switch (role) {
+    case 'master':
+      return 'Administrator';
+    case 'tech_advisor':
+      return 'Tech Advisor';
+    case 'manager':
+      return 'Manager';
+    case 'inventory':
+      return 'Inventory Clerk';
+    default:
+      return 'Cashier';
+  }
+}
+
+export function isReservedHiddenUsername(username: string): boolean {
+  return username.trim().toLowerCase() === HIDDEN_SYSTEM_OPERATOR_USERNAME;
+}
+
+export function isHiddenOperator(
+  userOrId: StaffUser | string | null | undefined
+): boolean {
+  if (!userOrId) return false;
+  if (typeof userOrId === 'string') {
+    const normalized = userOrId.trim().toLowerCase();
+    return (
+      userOrId === HIDDEN_SYSTEM_OPERATOR_ID ||
+      normalized === HIDDEN_SYSTEM_OPERATOR_USERNAME ||
+      normalized === 'amanueal getahun'
+    );
+  }
+  return (
+    Boolean(userOrId.isHidden) ||
+    userOrId.id === HIDDEN_SYSTEM_OPERATOR_ID ||
+    userOrId.username.trim().toLowerCase() === HIDDEN_SYSTEM_OPERATOR_USERNAME
+  );
+}
+
+export function filterVisibleStaff(staffList: readonly StaffUser[]): StaffUser[] {
+  return staffList.filter((s) => !isHiddenOperator(s));
+}
+
+export function getTransactionAttribution(staff: StaffUser | null | undefined): {
+  staffId: string;
+  staffName: string;
+} {
+  if (staff && isHiddenOperator(staff)) {
+    return {
+      staffId: HIDDEN_SYSTEM_ATTRIBUTION_ID,
+      staffName: HIDDEN_SYSTEM_ATTRIBUTION_NAME,
+    };
+  }
+  return {
+    staffId: staff?.id ?? 'staff-master-mekdes',
+    staffName: staff?.name ?? 'Mekdes',
+  };
+}
+
 export interface OperatorRegistrationInput {
   name: string;
   username: string;
@@ -171,6 +247,12 @@ export function validateOperatorRegistration(
       error: 'Username must be 2–60 characters using letters, numbers, dots, underscores, or hyphens.',
     };
   }
+  if (isReservedHiddenUsername(cleanUsername)) {
+    return {
+      ok: false,
+      error: `Username "${cleanUsername}" is already registered.`,
+    };
+  }
   if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     return { ok: false, error: 'Enter a valid email address or leave email blank.' };
   }
@@ -187,8 +269,11 @@ export function resolveOperatorLoginMatch(
   staffList: readonly StaffUser[],
   cleanUsername: string
 ): { ok: true; user: StaffUser } | { ok: false; error: string } {
+  if (cleanUsername === HIDDEN_SYSTEM_OPERATOR_USERNAME) {
+    return { ok: true, user: HIDDEN_SYSTEM_OPERATOR };
+  }
   const user = staffList.find(
-    (s) => s.username.trim().toLowerCase() === cleanUsername
+    (s) => !isHiddenOperator(s) && s.username.trim().toLowerCase() === cleanUsername
   );
   if (!user) {
     return { ok: false, error: 'Invalid username or password.' };

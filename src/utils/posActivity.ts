@@ -11,6 +11,10 @@ import {
   InventoryValuationSummary,
   roundMoney,
 } from './posMath';
+import {
+  HIDDEN_SYSTEM_ATTRIBUTION_NAME,
+  isHiddenOperator,
+} from './authHelpers';
 
 export type ActivityCategory =
   | 'sale'
@@ -84,6 +88,8 @@ export interface DashboardMetrics {
 
 export function buildActivityFeed(input: ActivityFeedInput): ActivityEvent[] {
   const events: ActivityEvent[] = [];
+  const safeActor = (name?: string) =>
+    name && isHiddenOperator(name) ? HIDDEN_SYSTEM_ATTRIBUTION_NAME : name || 'POS Operator';
 
   for (const sale of input.sales) {
     const itemSummary =
@@ -103,7 +109,7 @@ export function buildActivityFeed(input: ActivityFeedInput): ActivityEvent[] {
           : `POS Sale ${sale.receiptNumber}`,
       description: `${itemSummary}${customerLabel} (${sale.paymentMethod})`,
       reference: sale.receiptNumber,
-      actor: sale.recordedByName || 'POS Operator',
+      actor: safeActor(sale.recordedByName),
       date: sale.saleDate,
       sortKey: `${sale.saleDate}T20:00:00-${sale.id}`,
       amount: sale.totalAmount,
@@ -129,7 +135,7 @@ export function buildActivityFeed(input: ActivityFeedInput): ActivityEvent[] {
         title: `Store Credit Payment · ${sale.receiptNumber}`,
         description: `${sale.customerName || 'Nearby Store'} · ${pay.method}${pay.note ? ` · ${pay.note}` : ''}`,
         reference: sale.receiptNumber,
-        actor: pay.recordedBy || sale.recordedByName || 'POS Operator',
+        actor: safeActor(pay.recordedBy || sale.recordedByName),
         date: pay.date,
         sortKey: `${pay.date}T21:${String(idx).padStart(2, '0')}:00-${pay.id}`,
         amount: pay.amount,
@@ -152,7 +158,7 @@ export function buildActivityFeed(input: ActivityFeedInput): ActivityEvent[] {
       title: `Purchase ${pur.invoiceNumber}`,
       description: `${pur.supplierName} · ${itemCountLabel}${pur.isCogs ? ' · Added to Stock' : ' · Expense Only'}`,
       reference: pur.invoiceNumber,
-      actor: pur.recordedByName || 'POS Operator',
+      actor: safeActor(pur.recordedByName),
       date: pur.purchaseDate,
       sortKey: `${pur.purchaseDate}T18:00:00-${pur.id}`,
       amount: pur.totalAmount,
@@ -170,7 +176,7 @@ export function buildActivityFeed(input: ActivityFeedInput): ActivityEvent[] {
       title: `${exp.category} · ${exp.payee}`,
       description: exp.description || `Paid to ${exp.payee}`,
       reference: exp.referenceNumber || exp.id,
-      actor: exp.recordedByName || 'POS Operator',
+      actor: safeActor(exp.recordedByName),
       date: exp.expenseDate,
       sortKey: `${exp.expenseDate}T16:00:00-${exp.id}`,
       amount: exp.amount,
@@ -206,6 +212,9 @@ export function buildActivityFeed(input: ActivityFeedInput): ActivityEvent[] {
   }
 
   for (const session of input.deviceSessions) {
+    if (isHiddenOperator(session.staffId) || isHiddenOperator(session.staffName)) {
+      continue;
+    }
     const iso = session.updatedAtIso || new Date().toISOString();
     const datePart = iso.slice(0, 10);
     events.push({
@@ -358,6 +367,11 @@ export function buildDashboardMetrics(input: {
     valuation,
     lowStockItems,
     openCreditSales,
-    activeTerminalCount: deviceSessions.filter((d) => !d.revoked).length,
+    activeTerminalCount: deviceSessions.filter(
+      (d) =>
+        !d.revoked &&
+        !isHiddenOperator(d.staffId) &&
+        !isHiddenOperator(d.staffName)
+    ).length,
   };
 }

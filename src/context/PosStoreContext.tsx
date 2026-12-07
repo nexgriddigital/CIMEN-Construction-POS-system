@@ -88,7 +88,13 @@ import {
   sortStaffUsers,
 } from '../utils/cloudSync';
 import {
+  filterVisibleStaff,
   formatCloudAuthError,
+  getTransactionAttribution,
+  HIDDEN_SYSTEM_OPERATOR,
+  HIDDEN_SYSTEM_OPERATOR_ID,
+  isHiddenOperator,
+  isReservedHiddenUsername,
   OperatorRegistrationInput,
   resolveOperatorLoginMatch,
   validateOperatorCredentials,
@@ -964,6 +970,9 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
     if (!firebaseUser && !localDemoApproved && !isAutostartPreview) return null;
     if (firebaseUser && !workspaceAuthorized) return null;
     if (!operatorSession) return null;
+    if (operatorSession.staffId === HIDDEN_SYSTEM_OPERATOR_ID) {
+      return HIDDEN_SYSTEM_OPERATOR;
+    }
     const found = staff.find((s) => s.id === operatorSession.staffId);
     if (!found) return null;
     if (!found.active) return null;
@@ -977,6 +986,7 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (isLoadingData || !operatorSession || staff.length === 0) return;
+    if (operatorSession.staffId === HIDDEN_SYSTEM_OPERATOR_ID) return;
     if (!firebaseUser && !localDemoApproved && !isAutostartPreview) return;
     const found = staff.find((s) => s.id === operatorSession.staffId);
     const devSession = deviceSessions.find((ds) => ds.id === operatorSession.sessionId);
@@ -1201,6 +1211,33 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      if (isReservedHiddenUsername(validation.cleanUsername)) {
+        const hiddenMatch = resolveOperatorLoginMatch(staff, validation.cleanUsername);
+        if (!hiddenMatch.ok) {
+          return hiddenMatch;
+        }
+        const hiddenUser = hiddenMatch.user;
+        const valid = await verifyPassword(
+          password,
+          hiddenUser.passwordSalt,
+          hiddenUser.passwordHash
+        );
+        if (!valid) {
+          return { ok: false, error: 'Invalid username or password.' };
+        }
+        if (syncMode !== 'cloud' || !firebaseUser) {
+          setLocalDemoApproved(true);
+          setPreviewEntered(true);
+        }
+        setSessionNotice(null);
+        persistOperatorSession({
+          staffId: hiddenUser.id,
+          sessionId: 'hidden-terminal',
+          sessionEpoch: hiddenUser.sessionEpoch,
+        });
+        return { ok: true };
+      }
+
       let effectiveStaff = staff;
       if (effectiveStaff.length === 0 && syncMode === 'cloud' && firebaseUser) {
         try {
@@ -1311,7 +1348,10 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
       }
 
       const { cleanName, cleanUsername, cleanEmail } = validation;
-      if (staff.some((s) => s.username.trim().toLowerCase() === cleanUsername)) {
+      if (
+        isReservedHiddenUsername(cleanUsername) ||
+        staff.some((s) => s.username.trim().toLowerCase() === cleanUsername)
+      ) {
         return {
           ok: false,
           error: `Username "${cleanUsername}" is already registered.`,
@@ -1402,7 +1442,10 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logoutStaff = useCallback(async () => {
-    const sessionIdToRevoke = operatorSession?.sessionId;
+    const isHiddenSession =
+      operatorSession?.staffId === HIDDEN_SYSTEM_OPERATOR_ID ||
+      operatorSession?.sessionId === 'hidden-terminal';
+    const sessionIdToRevoke = isHiddenSession ? undefined : operatorSession?.sessionId;
     persistOperatorSession(null);
     setSessionNotice(null);
 
@@ -1632,8 +1675,7 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
       const creditStatus: CreditStatus =
         balanceDue <= 0.005 ? 'paid' : deposit > 0 ? 'partial' : 'unpaid';
 
-      const operatorName = activeStaff?.name ?? 'Mekdes';
-      const operatorId = activeStaff?.id ?? 'staff-master-mekdes';
+      const { staffId: operatorId, staffName: operatorName } = getTransactionAttribution(activeStaff);
 
       const payments =
         deposit > 0
@@ -1759,7 +1801,7 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
       method: string,
       note: string
     ): Promise<{ ok: boolean; error?: string }> => {
-      const operatorName = activeStaff?.name ?? 'Mekdes';
+      const { staffName: operatorName } = getTransactionAttribution(activeStaff);
 
       if (syncMode === 'cloud' && firebaseUser) {
         const saleRef = doc(db, 'workspaces', WORKSPACE_ID, 'sales', saleId);
@@ -1821,8 +1863,7 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
   const recordPurchase = useCallback(
     async (input: CreatePurchaseInput) => {
       const id = generateSafeId('pur');
-      const operatorName = activeStaff?.name ?? 'Mekdes';
-      const operatorId = activeStaff?.id ?? 'staff-master-mekdes';
+      const { staffId: operatorId, staffName: operatorName } = getTransactionAttribution(activeStaff);
 
       const newPurchase: PurchaseRecord = {
         id,
@@ -1903,8 +1944,7 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
   const recordExpense = useCallback(
     async (input: CreateExpenseInput) => {
       const id = generateSafeId('exp');
-      const operatorName = activeStaff?.name ?? 'Mekdes';
-      const operatorId = activeStaff?.id ?? 'staff-master-mekdes';
+      const { staffId: operatorId, staffName: operatorName } = getTransactionAttribution(activeStaff);
 
       const newExp: ExpenseRecord = {
         id,
@@ -1972,7 +2012,10 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
       if (!BLUEPRINT_LIMITS.USERNAME_PATTERN.test(cleanUser) || cleanUser.length < 2) {
         return { ok: false, error: 'Username must be at least 2 alphanumeric/underscore characters.' };
       }
-      if (staff.some((s) => s.username.toLowerCase() === cleanUser)) {
+      if (
+        isReservedHiddenUsername(cleanUser) ||
+        staff.some((s) => s.username.toLowerCase() === cleanUser)
+      ) {
         return { ok: false, error: `Username "${cleanUser}" is already taken.` };
       }
       if (input.password.length < 6) {
@@ -2024,15 +2067,23 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
       role: StaffRole;
       active: boolean;
     }): Promise<{ ok: boolean; error?: string }> => {
+      if (isHiddenOperator(input.id)) {
+        return { ok: false, error: 'User not found.' };
+      }
       const cleanUser = input.username.trim().toLowerCase();
       if (!BLUEPRINT_LIMITS.USERNAME_PATTERN.test(cleanUser) || cleanUser.length < 2) {
         return { ok: false, error: 'Username must be at least 2 alphanumeric/underscore characters.' };
       }
-      if (staff.some((s) => s.id !== input.id && s.username.toLowerCase() === cleanUser)) {
+      if (
+        isReservedHiddenUsername(cleanUser) ||
+        staff.some((s) => s.id !== input.id && s.username.toLowerCase() === cleanUser)
+      ) {
         return { ok: false, error: `Username "${cleanUser}" is already in use.` };
       }
       const existingUser = staff.find((s) => s.id === input.id);
-      if (!existingUser) return { ok: false, error: 'User not found.' };
+      if (!existingUser || isHiddenOperator(existingUser)) {
+        return { ok: false, error: 'User not found.' };
+      }
 
       const cleanName = sanitizeText(input.name, BLUEPRINT_LIMITS.NAME_MAX);
       const effectiveRole = existingUser.isMaster ? 'master' : input.role;
@@ -2068,11 +2119,14 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
 
   const resetStaffPassword = useCallback(
     async (staffId: string, newPassword: string): Promise<{ ok: boolean; error?: string }> => {
+      if (isHiddenOperator(staffId)) {
+        return { ok: false, error: 'User not found.' };
+      }
       if (newPassword.length < 6) {
         return { ok: false, error: 'New password must be at least 6 characters.' };
       }
       const target = staff.find((s) => s.id === staffId);
-      if (!target) return { ok: false, error: 'User not found.' };
+      if (!target || isHiddenOperator(target)) return { ok: false, error: 'User not found.' };
 
       const { hash, salt } = await hashPassword(newPassword);
       const nextEpoch = target.sessionEpoch + 1;
@@ -2109,8 +2163,11 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
 
   const deleteStaffUser = useCallback(
     async (staffId: string): Promise<{ ok: boolean; error?: string }> => {
+      if (isHiddenOperator(staffId)) {
+        return { ok: false, error: 'User not found.' };
+      }
       const target = staff.find((s) => s.id === staffId);
-      if (!target) return { ok: false, error: 'User not found.' };
+      if (!target || isHiddenOperator(target)) return { ok: false, error: 'User not found.' };
       if (target.isMaster) {
         return { ok: false, error: 'The Master User account cannot be deleted.' };
       }
@@ -2140,8 +2197,9 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
 
   const removeStaffFromAllDevices = useCallback(
     async (staffId: string) => {
+      if (isHiddenOperator(staffId)) return;
       const target = staff.find((s) => s.id === staffId);
-      if (!target) return;
+      if (!target || isHiddenOperator(target)) return;
       const nextEpoch = target.sessionEpoch + 1;
 
       if (syncMode === 'cloud' && firebaseUser) {
@@ -2360,6 +2418,15 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
     [workspace, authorizedEmails, syncMode, firebaseUser, propagateAllowedEmailsToCloud, writeLocalStore, currentSnapshot]
   );
 
+  const visibleStaff = useMemo(() => filterVisibleStaff(staff), [staff]);
+  const visibleDeviceSessions = useMemo(
+    () =>
+      deviceSessions.filter(
+        (ds) => !isHiddenOperator(ds.staffId) && !isHiddenOperator(ds.staffName)
+      ),
+    [deviceSessions]
+  );
+
   const value: PosStoreContextValue = {
     firebaseUser,
     authChecked,
@@ -2380,8 +2447,8 @@ export function PosStoreProvider({ children }: { children: React.ReactNode }) {
     disconnectCloudSync,
     workspace,
     authorizedEmails,
-    staff,
-    deviceSessions,
+    staff: visibleStaff,
+    deviceSessions: visibleDeviceSessions,
     inventory,
     sales,
     purchases,

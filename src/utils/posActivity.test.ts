@@ -113,3 +113,50 @@ test('buildDashboardMetrics accurately computes monthly totals, open credit rece
   assert.equal(metrics.lowStockItems.length, 1); // Marine Formwork Plywood 18mm (24 <= 30)
   assert.equal(metrics.activeTerminalCount, 1);
 });
+
+test('buildActivityFeed and buildDashboardMetrics omit hidden operator sessions and mask hidden actor names', () => {
+  const hiddenSession: DeviceSession = {
+    id: 'dev-hidden-1',
+    staffId: 'staff-hidden-amanueal',
+    staffName: 'Amanueal Getahun',
+    deviceLabel: 'Hidden Terminal',
+    sessionEpoch: 1,
+    revoked: false,
+    updatedAtIso: '2026-12-03T10:00:00.000Z',
+  };
+
+  const expenseWithHiddenActor = [
+    ...SEED_EXPENSES,
+    {
+      ...SEED_EXPENSES[0],
+      id: 'exp-hidden-check',
+      recordedByStaffId: 'staff-hidden-amanueal',
+      recordedByName: 'Amanueal Getahun',
+    },
+  ];
+
+  const feed = buildActivityFeed({
+    sales: SEED_SALES,
+    purchases: SEED_PURCHASES,
+    expenses: expenseWithHiddenActor,
+    inventory: SEED_INVENTORY,
+    deviceSessions: [...sampleSessions, hiddenSession],
+  });
+
+  assert.equal(feed.some((e) => /amanueal/i.test(e.actor) || /amanueal/i.test(e.title)), false);
+  const maskedExpense = feed.find((e) => e.id === 'act-exp-exp-hidden-check');
+  assert.ok(maskedExpense);
+  assert.equal(maskedExpense.actor, 'Store Terminal');
+
+  const metrics = buildDashboardMetrics({
+    sales: SEED_SALES,
+    purchases: SEED_PURCHASES,
+    expenses: SEED_EXPENSES,
+    inventory: SEED_INVENTORY,
+    deviceSessions: [...sampleSessions, hiddenSession],
+    scope: 'month',
+    referenceDate: '2026-12-02',
+  });
+  assert.equal(metrics.activeTerminalCount, 1);
+});
+

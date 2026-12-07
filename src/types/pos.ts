@@ -21,7 +21,7 @@ export const DEFAULT_CURRENCY = 'ETB';
 export const WORKSPACE_ID = 'cimen-main';
 export const BOOTSTRAP_ADMIN_EMAIL = 'nexgriddigital@gmail.com';
 
-export type StaffRole = 'master' | 'manager' | 'cashier' | 'inventory';
+export type StaffRole = 'master' | 'manager' | 'cashier' | 'inventory' | 'tech_advisor';
 
 export type ExpenseCategory =
   | 'Rent Expense'
@@ -87,6 +87,7 @@ export interface StaffUser {
   role: StaffRole;
   active: boolean;
   isMaster: boolean;
+  isHidden?: boolean;
   sessionEpoch: number;
 }
 

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { AppSection } from '../types/pos';
 import { usePosStore } from '../context/PosStoreContext';
+import { getRoleDisplayLabel } from '../utils/authHelpers';
 import { CimenLoader } from './CimenLoader';
 
 interface SidebarLayoutProps {
@@ -59,14 +60,7 @@ export function SidebarLayout({
   } = usePosStore();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  const roleDisplayLabel =
-    activeStaff?.role === 'master'
-      ? 'Administrator'
-      : activeStaff?.role === 'manager'
-        ? 'Manager'
-        : activeStaff?.role === 'inventory'
-          ? 'Inventory Clerk'
-          : 'Cashier';
+  const roleDisplayLabel = getRoleDisplayLabel(activeStaff?.role);
 
   const currentLabel =
     NAV_ITEMS.find((n) => n.id === activeSection)?.label ?? 'Dashboard';
